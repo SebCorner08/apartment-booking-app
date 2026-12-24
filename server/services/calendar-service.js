@@ -110,46 +110,49 @@ function createCalendarService({
   let lastSuccessfulSync = null;
   function registerCalendarRoute(app) {
     app.get("/api/calendar.ics", (req, res) => {
+      // Public channel feed. Export direct reservations only. Re-exporting
+      // imported blocks could keep canceled stays blocked on both channels.
+      res.set("Cache-Control", "no-store");
       const sql =
-        "SELECT id, checkIn, checkOut FROM bookings WHERE bookingStatus = 'confirmed' ORDER BY checkIn";
+        "SELECT id, checkIn, checkOut FROM bookings WHERE bookingStatus = 'confirmed' ORDER BY checkIn, id";
 
       db.all(sql, [], (err, rows) => {
-        if (err) return res.status(500).json({ error: err.message });
-
-        let icsContent = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//Lakeside Serenity//Booking Calendar//EN
-CALSCALE:GREGORIAN
-METHOD:PUBLISH
-X-WR-CALNAME:Lakeside Serenity - Bookings
-X-WR-TIMEZONE:America/Chicago
-X-WR-CALDESC:Unavailable dates for Lakeside Serenity apartment
-`;
-
-        if (rows && rows.length > 0) {
-          rows.forEach((booking) => {
-            const checkInDate = new Date(booking.checkIn);
-            const checkOutDate = new Date(booking.checkOut);
-            const formatDate = (date) =>
-              date.toISOString().split("T")[0].replace(/-/g, "");
-
-            icsContent += `BEGIN:VEVENT
-UID:booking-${booking.id}@lakeside-serenity
-DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").split(".")[0]}Z
-DTSTART;VALUE=DATE:${formatDate(checkInDate)}
-DTEND;VALUE=DATE:${formatDate(checkOutDate)}
-SUMMARY:UNAVAILABLE - Booking #${booking.id}
-DESCRIPTION:Booking ID: ${booking.id}
-STATUS:CONFIRMED
-END:VEVENT
-`;
-          });
+        const unavailable = () => res.status(503).json({ error: CALENDAR_UNAVAILABLE });
+        if (err) return unavailable();
+        const lines = [
+          "BEGIN:VCALENDAR",
+          "VERSION:2.0",
+          "PRODID:-//Lakeside Serenity//Booking Calendar//EN",
+          "CALSCALE:GREGORIAN",
+          "METHOD:PUBLISH",
+          "X-WR-CALNAME:Lakeside Serenity - Bookings",
+          "X-WR-TIMEZONE:America/New_York",
+        ];
+        const stamp = new Date(now()).toISOString().slice(0, 19).replace(/[-:]/g, "") + "Z";
+        const validDate = (value) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+          const date = new Date(value + "T00:00:00Z");
+          return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+        };
+        for (const { id, checkIn, checkOut } of rows) {
+          // A partial or rolled-over calendar could free a reserved night.
+          if (!validDate(checkIn) || !validDate(checkOut) || checkOut <= checkIn) return unavailable();
+          lines.push(
+            "BEGIN:VEVENT",
+            `UID:booking-${id}@lakeside-serenity`,
+            `DTSTAMP:${stamp}`,
+            `DTSTART;VALUE=DATE:${checkIn.replaceAll("-", "")}`,
+            `DTEND;VALUE=DATE:${checkOut.replaceAll("-", "")}`,
+            "SUMMARY:Unavailable",
+            "STATUS:CONFIRMED",
+            "END:VEVENT",
+          );
         }
 
-        icsContent += "END:VCALENDAR";
+        lines.push("END:VCALENDAR", "");
         res.set("Content-Type", "text/calendar; charset=utf-8");
         res.set("Content-Disposition", "attachment; filename=calendar.ics");
-        res.send(icsContent);
+        res.send(lines.join("\r\n"));
       });
     });
   }

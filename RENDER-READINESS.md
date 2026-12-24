@@ -1,0 +1,12 @@
+# Standalone Render verification for #93
+
+Use a separate private test service for `testing/booking-six-prs`. Never change the branch of the active service or copy its disk, credentials or environment groups. CI uses isolated fixtures. The testing branch on Render uses disposable data and cannot synchronize an actual calendar or email a guest.
+
+1. Use separate admin and JWT secrets. Confirm the Render branch name and the service's own HTTPS onrender.com origin. On this branch the server overrides the database path, allowed origin and payment return URLs. It clears inherited live Stripe keys. Without explicit test settings, checkout is unavailable.
+2. For a private hosted sandbox exercise only, set RENDER_CHECKOUT_TEST_ONLY=true, STRIPE_TEST_SECRET_KEY and STRIPE_TEST_WEBHOOK_SECRET on that test service. Use the corresponding sandbox webhook at /api/stripe/webhook. Never put credentials in commits or issue comments. Verify that the return URL belongs to the test service and the session is in test mode before entering any test data.
+3. Verify the calendar, a weekly and a monthly quote, an abandoned checkout, a paid test return and replay in both orders. Check one confirmation, no duplicate reservation and admin updates over the same service. An abandoned session may retain its hold up to 35 minutes. Cancellation releases the dates without refunding a payment. Reconcile any refund separately with Stripe. Never delete a payment-linked record.
+4. Use BACKUP-TESTING.md to exercise synthetic recovery. Scheduled snapshots are opt-in. Separate offsite storage, capacity and a recovery trial are prerequisites to relying on production backups.
+5. Keep the existing Netlify configuration available during transition. Identify who controls DNS, export records and record the previous hosting configuration before changing anything. With separate production authorization, verify both custom domains, certificate issuance, canonical redirects, sitemap, calendar feeds, admin WebSocket, receipt links and payment return origins. Confirm the booking service remains on its persistent disk. Preserve unrelated mail and verification records.
+6. If verification fails, pause new checkout, restore the recorded routing and prior deployment, reconcile pending Stripe events and verify the original inventory before reopening. Never replace newer reservations with an older snapshot.
+
+Guest email delivery, public campaign identifiers and live traffic require separate configuration and verification. Do not market a test URL.

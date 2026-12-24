@@ -1,6 +1,8 @@
+const { bookingEmail } = require("../booking-email");
 const { CALENDAR_UNAVAILABLE } = require("../services/calendar-service");
 
 function registerStripeWebhookRoute(app, {
+  testOnly = false,
   express,
   stripe,
   db,
@@ -15,6 +17,7 @@ function registerStripeWebhookRoute(app, {
         handleStripeWebhookRequest,
       } = require("../stripe-webhook-persistence");
       return handleStripeWebhookRequest({
+        testOnly,
         req,
         res,
         stripe,
@@ -27,6 +30,8 @@ function registerStripeWebhookRoute(app, {
 }
 
 function registerPaymentRoutes(app, {
+  testOnly = false,
+  confirmation = bookingEmail,
   checkoutLimiter,
   mockPayments,
   mockSessions,
@@ -66,13 +71,16 @@ function registerPaymentRoutes(app, {
     let finalCheckOut = checkOut;
     let nights = null;
     let monthsInt = null;
+    let duration = null;
+    let weeks = null;
 
     if (rental_type === "monthly") {
-      monthsInt = parseInt(months, 10);
+      monthsInt = Number(months);
       if (!Number.isInteger(monthsInt) || monthsInt < 1 || monthsInt > 12) {
         return res.status(400).json({ error: "Invalid number of months" });
       }
-      if (!bookingService.isDateString(checkIn) || checkIn < todayStr) {
+      duration = pricingService.monthlyDuration(checkIn, monthsInt);
+      if (!duration || checkIn < todayStr) {
         return res.status(400).json({ error: "Missing or invalid start date" });
       }
       if (checkIn > maxAdvanceStr) {
@@ -80,9 +88,7 @@ function registerPaymentRoutes(app, {
           error: `Bookings can only be made up to ${maxAdvanceMonths} months in advance`,
         });
       }
-      const end = new Date(`${checkIn}T00:00:00Z`);
-      end.setUTCMonth(end.getUTCMonth() + monthsInt);
-      finalCheckOut = end.toISOString().split("T")[0];
+      finalCheckOut = duration.checkOut;
     } else {
       nights = bookingService.nightsBetween(checkIn, checkOut);
       if (!nights) {
@@ -105,20 +111,32 @@ function registerPaymentRoutes(app, {
           .status(400)
           .json({ error: `Maximum stay is ${pricingService.MAX_NIGHTS} nights` });
       }
+      if (rental_type === "weekly") {
+        const duration = pricingService.weeklyDuration(checkIn, checkOut);
+        if (!duration) {
+          return res.status(400).json({ error: "Weekly stays must be 1–52 whole weeks (7 nights per week) with valid dates" });
+        }
+        weeks = duration.weeks;
+      }
     }
 
     let holdId = null;
     let stripeCreateStarted = false;
     try {
       const rates = await pricingService.loadRatesFromDB();
-      if (rental_type !== "monthly" && nights < rates.minimum_nights) {
+      if (rental_type === "weekly" && rates.weekly_rate <= 0) {
+        return res.status(400).json({ error: "Weekly rentals are not currently available" });
+      }
+      if (rental_type !== "monthly" && rental_type !== "weekly" && nights < rates.minimum_nights) {
         return res
           .status(400)
           .json({ error: `Minimum stay is ${rates.minimum_nights} nights` });
       }
       const pricing =
         rental_type === "monthly"
-          ? pricingService.calculateMonthlyPrice(monthsInt, rates.monthly_rate, rates)
+          ? pricingService.calculateMonthlyPrice(monthsInt, rates.monthly_rate, rates, duration)
+          : rental_type === "weekly"
+          ? pricingService.calculateWeeklyPrice(weeks, rates.weekly_rate, rates.cleaning_fee, rates)
           : pricingService.calculateTotalPrice(
               nights,
               rates.nightly_rate,
@@ -142,7 +160,7 @@ function registerPaymentRoutes(app, {
       holdId = await bookingService.createHold({
         checkIn: finalCheckIn,
         checkOut: finalCheckOut,
-        rentalType: rental_type === "monthly" ? "monthly" : "short_stay",
+        rentalType: pricing.rental_type,
       });
       if (!holdId) {
         return res
@@ -151,10 +169,11 @@ function registerPaymentRoutes(app, {
       }
 
       const metadata = {
+        ...(confirmation.enabled && !mockPayments ? { booking_email: "v1" } : {}),
         hold_id: holdId,
         checkIn: finalCheckIn,
         checkOut: finalCheckOut,
-        rental_type: rental_type === "monthly" ? "monthly" : "short_stay",
+        rental_type: pricing.rental_type,
         guests: String(guestsInt),
       };
 
@@ -164,6 +183,11 @@ function registerPaymentRoutes(app, {
         metadata.months = String(monthsInt);
         productName = "Lakeside Serenity - Monthly Rental";
         productDescription = `${monthsInt} month(s): ${finalCheckIn} to ${finalCheckOut}`;
+      } else if (rental_type === "weekly") {
+        metadata.weeks = String(weeks);
+        metadata.nights = String(nights);
+        productName = "Lakeside Serenity - Weekly Rental";
+        productDescription = `${weeks} week(s), ${nights} nights: ${finalCheckIn} to ${finalCheckOut}`;
       } else {
         metadata.nights = String(nights);
         productName = "Lakeside Serenity - Apartment Stay";
@@ -173,7 +197,7 @@ function registerPaymentRoutes(app, {
       if (mockPayments) {
         const mockId = `mock_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         await bookingService.linkHoldSession(holdId, mockId);
-        mockSessions.set(mockId, { payment_status: "paid", metadata });
+        mockSessions.set(mockId, { payment_status: "paid", amount_total: Math.round(pricing.total * 100), currency: "usd", metadata });
         return res.json({
           id: mockId,
           url: `${domain}/success.html?session_id=${mockId}`,
@@ -198,12 +222,13 @@ function registerPaymentRoutes(app, {
           },
         ],
         mode: "payment",
-        expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+        expires_at: Math.floor(Date.now() / 1000) + 32 * 60,
         success_url: `${domain}/success.html?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${domain}/cancel.html`,
         metadata,
       });
 
+      if (testOnly && session.livemode !== false) throw new Error("Expected sandbox checkout");
       await bookingService.linkHoldSession(holdId, session.id);
       res.json({ id: session.id, url: session.url, pricing });
     } catch (error) {
@@ -214,7 +239,7 @@ function registerPaymentRoutes(app, {
           console.error("Failed to release checkout hold; retained until expiry.");
         }
       }
-      // The 35-minute hold outlives the session's fixed 30-minute expiry. A
+      // The 35-minute hold outlives the session's fixed 32-minute expiry. A
       // successful/expired Stripe webhook can still reconcile it by metadata.
       console.error("Checkout could not complete:", error.code || "CHECKOUT_FAILED");
       res.status(503).json({ error: "Checkout could not be completed. Please try again shortly." });
@@ -223,7 +248,7 @@ function registerPaymentRoutes(app, {
 
   app.post("/api/bookings", async (req, res) => {
     const { sessionId } = req.body;
-    if (!sessionId) return res.status(400).json({ error: "Missing required fields" });
+    if (typeof sessionId !== "string" || !sessionId) return res.status(400).json({ error: "Missing required fields" });
 
     try {
       let session;
@@ -232,10 +257,14 @@ function registerPaymentRoutes(app, {
         if (!mock) return res.status(400).json({ error: "Mock session not found" });
         session = { id: sessionId, ...mock };
       } else {
+        if (!stripe) return res.status(503).json({ error: "Payments unavailable" });
         session = await stripe.checkout.sessions.retrieve(sessionId);
       }
 
-      if (session.payment_status !== "paid") {
+      if ((testOnly && session.livemode !== false) ||
+          session.id !== sessionId || session.payment_status !== "paid" ||
+          !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0 ||
+          session.currency !== "usd") {
         return res.status(400).json({ error: "Payment not confirmed" });
       }
 
@@ -248,21 +277,34 @@ function registerPaymentRoutes(app, {
       const rentalType = meta.rental_type || "short_stay";
       const guests = parseInt(meta.guests, 10) || 2;
       const result = await bookingService.recordConfirmedBooking({
-        checkIn, checkOut, sessionId: session.id, rentalType, guests,
+        checkIn, checkOut, sessionId: session.id, rentalType, guests, holdId: meta.hold_id,
       });
       await bookingService.confirmHold(meta.hold_id, session.id);
       broadcastAdminUpdate();
+      // Email failure cannot invalidate a paid stay. Signed event replay
+      // independently retries delivery with the same provider key.
+      try {
+        await confirmation.notify(db, session, result.lastID);
+      } catch {
+        console.warn("Booking confirmation email pending", result.lastID);
+      }
       res.status(201).json({
         message: "Booking created successfully",
         bookingId: result.lastID,
+        transactionId: "booking-" + result.lastID,
+        amount: session.amount_total / 100,
+        currency: session.currency.toUpperCase(),
         checkIn,
         checkOut,
       });
     } catch (error) {
       console.error("Booking creation error:", error);
-      res.status(500).json({ error: error.message });
+      res.status(error.code === "BOOKING_CONFLICT" ? 409 : 500).json({
+        error: "Unable to verify this booking. Contact the host before paying again.",
+      });
     }
   });
 }
 
 module.exports = { registerStripeWebhookRoute, registerPaymentRoutes };
+

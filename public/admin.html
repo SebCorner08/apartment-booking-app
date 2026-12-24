@@ -400,7 +400,10 @@
       const API_URL = IS_LOCAL
         ? `http://${window.location.hostname}:3001`
         : "";
-      const WS_API_URL = IS_LOCAL ? API_URL : PROD_WS_URL;
+      // Netlify proxies HTTP only. A standalone Render service owns its socket.
+      const WS_API_URL = IS_LOCAL ? API_URL
+        : window.location.hostname.endsWith(".onrender.com")
+          ? window.location.origin : PROD_WS_URL;
 
       document.addEventListener("DOMContentLoaded", () => {
         // --- VERIFICACIÓN Y REFERENCIAS ---
@@ -527,27 +530,27 @@
             }
           });
 
-        function createRow(booking) {
+        function createRow(booking, isPastOrCancelled) {
           const tr = document.createElement("tr");
           const statusClass = `status-${booking.bookingStatus}`;
-          const checkOutDate = new Date(booking.checkOut);
-          const isPastOrCancelled =
-            booking.bookingStatus !== "confirmed" || checkOutDate < new Date();
+          // The server groups stays by Davidson date. Display the civil date
+          // without converting midnight UTC into the previous local evening.
+          const formatDay = value => new Date(value).toLocaleDateString(
+            "en-US", { timeZone: "UTC" },
+          );
           const rentalType =
-            booking.rental_type === "monthly" ? "Monthly" : "Short Stay";
+            booking.rental_type === "monthly" ? "Monthly" : booking.rental_type === "weekly" ? "Weekly" : "Short Stay";
           const typeBadge =
             booking.rental_type === "monthly"
               ? `<span style="background:#667eea;color:white;padding:2px 8px;border-radius:4px;font-size:11px;">Monthly</span>`
+              : booking.rental_type === "weekly"
+              ? `<span style="background:#23777c;color:white;padding:2px 8px;border-radius:4px;font-size:11px;">Weekly</span>`
               : `<span style="background:#95a5a6;color:white;padding:2px 8px;border-radius:4px;font-size:11px;">Short Stay</span>`;
 
           tr.innerHTML = `
                 <td>${booking.id}</td>
-                <td>${new Date(booking.checkIn).toLocaleDateString(
-                  "en-US",
-                )}</td>
-                <td>${new Date(booking.checkOut).toLocaleDateString(
-                  "en-US",
-                )}</td>
+                <td>${formatDay(booking.checkIn)}</td>
+                <td>${formatDay(booking.checkOut)}</td>
                 <td>${typeBadge}</td>
                 ${
                   isPastOrCancelled
@@ -561,9 +564,9 @@
                         ? `<button class="btn-action btn-cancel" data-id="${booking.id}">Cancel</button>`
                         : ""
                     }
-                    <button class="btn-action btn-delete" data-id="${
-                      booking.id
-                    }">Delete</button>
+                    ${booking.paymentLinked === false
+                      ? `<button class="btn-action btn-delete" data-id="${booking.id}">Delete</button>`
+                      : ""}
                 </td>
             `;
           return tr;
@@ -578,12 +581,12 @@
             bookings.completed.length === 0 && bookings.cancelled.length === 0
               ? "block"
               : "none";
-          bookings.active.forEach((b) => activeTbody.appendChild(createRow(b)));
+          bookings.active.forEach((b) => activeTbody.appendChild(createRow(b, false)));
           bookings.completed.forEach((b) =>
-            pastTbody.appendChild(createRow(b)),
+            pastTbody.appendChild(createRow(b, true)),
           );
           bookings.cancelled.forEach((b) =>
-            pastTbody.appendChild(createRow(b)),
+            pastTbody.appendChild(createRow(b, true)),
           );
         }
 
@@ -610,15 +613,19 @@
             if (target.classList.contains("btn-cancel")) {
               if (
                 confirm(
-                  `Are you sure you want to cancel booking #${bookingId}?`,
+                  `Cancel booking #${bookingId} and release its dates? This does not issue a Stripe refund.`,
                 )
               ) {
                 try {
-                  await fetchWithAuth(
+                  const response = await fetchWithAuth(
                     `${API_URL}/api/admin/bookings/${bookingId}/cancel`,
                     { method: "POST" },
                   );
+                  if (!response.ok) throw new Error("Cancellation failed");
+                  const result = await response.json();
+                  alert(result.changes ? "Booking canceled. Handle any refund separately in Stripe." : "No active booking changed.");
                 } catch (error) {
+                  alert("Unable to verify cancellation. Refresh the bookings list before retrying.");
                   console.error("Error cancelling booking:", error);
                 }
               }
@@ -631,13 +638,17 @@
                 )
               ) {
                 try {
-                  await fetchWithAuth(
+                  const response = await fetchWithAuth(
                     `${API_URL}/api/admin/bookings/${bookingId}`,
                     {
                       method: "DELETE",
                     },
                   );
+                  if (response.status === 409) {
+                    alert("No booking deleted. Payment-linked records must be retained.");
+                  } else if (!response.ok) throw new Error("Deletion failed");
                 } catch (error) {
+                  alert("Unable to verify deletion. Refresh the bookings list.");
                   console.error("Error deleting booking:", error);
                 }
               }

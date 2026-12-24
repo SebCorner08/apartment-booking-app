@@ -1,3 +1,4 @@
+const { insertConfirmedBooking } = require("../confirmed-booking");
 const crypto = require("crypto");
 const { runWithBusyRetry } = require("../db-promises");
 
@@ -5,18 +6,19 @@ function createBookingService({ db, holdMinutes }) {
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
   function nightsBetween(checkIn, checkOut) {
-    if (!DATE_RE.test(checkIn || "") || !DATE_RE.test(checkOut || "")) {
+    if (!isDateString(checkIn) || !isDateString(checkOut)) {
       return null;
     }
     const start = new Date(`${checkIn}T00:00:00Z`);
     const end = new Date(`${checkOut}T00:00:00Z`);
-    if (isNaN(start) || isNaN(end)) return null;
     const nights = Math.round((end - start) / 86400000);
     return nights > 0 ? nights : null;
   }
 
   function isDateString(value) {
-    return DATE_RE.test(value || "");
+    if (typeof value !== "string" || !DATE_RE.test(value)) return false;
+    const date = new Date(value + "T00:00:00Z");
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
   }
 
   function checkAvailability(checkIn, checkOut) {
@@ -84,14 +86,8 @@ function createBookingService({ db, holdMinutes }) {
       [sessionId]));
   }
 
-  function recordConfirmedBooking({ checkIn, checkOut, sessionId, rentalType, guests }) {
-    // The browser confirmation insert must not be committed/rolled back as part
-    // of another customer's createHold transaction on this connection.
-    return queueHoldWrite(() => runWithBusyRetry(db,
-      `INSERT OR IGNORE INTO bookings
-       (checkIn, checkOut, bookingStatus, stripePaymentId, rental_type, guests)
-       VALUES (?, ?, 'confirmed', ?, ?, ?)`,
-      [checkIn, checkOut, sessionId, rentalType, guests]));
+  function recordConfirmedBooking(details) {
+    return queueHoldWrite(() => insertConfirmedBooking(db, details, runWithBusyRetry));
   }
 
   function confirmHold(holdId, sessionId) {

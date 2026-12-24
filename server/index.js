@@ -2,6 +2,8 @@
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
+const { isolateRenderCheckout } = require("./render-test-checkout");
+const testOnly = isolateRenderCheckout(process.env);
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -92,12 +94,32 @@ app.use(
           "https://cdn.jsdelivr.net",
           "https://unpkg.com",
           "https://elfsightcdn.com",
+          "https://universe-static.elfsightcdn.com",
+          "https://www.google.com",
+          "https://www.googletagmanager.com",
+          "https://www.googleadservices.com",
+          "https://connect.facebook.net",
         ],
-        frameSrc: ["'self'", "https://*.elfsight.com"],
+        frameSrc: [
+          "'self'",
+          "https://*.elfsight.com",
+          "https://www.googletagmanager.com",
+          "https://td.doubleclick.net",
+        ],
         connectSrc: [
           "'self'",
-          "https://escapelakenorman-api-l2da.onrender.com",
-          "wss://escapelakenorman-api-l2da.onrender.com",
+          ...(testOnly ? [DOMAIN.replace("https:", "wss:")] : [
+            "https://escapelakenorman-api-l2da.onrender.com",
+            "wss://escapelakenorman-api-l2da.onrender.com",
+          ]),
+          "https://ad.doubleclick.net",
+          "https://www.facebook.com",
+          "https://connect.facebook.net",
+          "https://www.google.com",
+          "https://www.googleadservices.com",
+          "https://googleads.g.doubleclick.net",
+          "https://www.googletagmanager.com",
+          "https://pagead2.googlesyndication.com",
           "https://*.elfsight.com",
         ],
       },
@@ -143,6 +165,7 @@ const calendarService = createCalendarService({
 });
 
 registerStripeWebhookRoute(app, {
+  testOnly,
   express,
   stripe,
   db,
@@ -178,6 +201,7 @@ const checkoutLimiter = rateLimit({
 });
 
 registerBookingRoutes(app, {
+  missingRequiredFeed: !testOnly && NODE_ENV === "production" && !AIRBNB_ICAL_URL?.trim(),
   db,
   ensureFreshAirbnbCalendar: calendarService.ensureFreshAirbnbCalendar,
 });
@@ -188,6 +212,7 @@ registerPricingRoutes(app, {
   broadcastAdminUpdate: websocket.broadcastAdminUpdate,
 });
 registerPaymentRoutes(app, {
+  testOnly,
   checkoutLimiter,
   mockPayments: MOCK_PAYMENTS,
   mockSessions,
@@ -218,7 +243,7 @@ registerAdminRoutes(app, {
   domain: DOMAIN,
   stripe,
 });
-calendarService.registerCalendarRoute(app);
+if (!testOnly) calendarService.registerCalendarRoute(app);
 
 app.get("/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });

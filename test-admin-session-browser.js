@@ -5,7 +5,9 @@ const login = fs.readFileSync("public/login.html", "utf8");
 const admin = fs.readFileSync("public/admin.html", "utf8");
 const taxSettings = fs.readFileSync("public/tax-settings.html", "utf8");
 const netlify = fs.readFileSync("netlify.toml", "utf8");
-const server = fs.readFileSync("server/index.js", "utf8");
+const entry = fs.readFileSync("server/index.js", "utf8");
+assert(entry.includes("websocket.attachToServer(server)"));
+const server = fs.readFileSync("server/services/admin-websocket.js", "utf8");
 
 const renderOrigin = "https://escapelakenorman-api-l2da.onrender.com";
 const firstPartyApiPattern =
@@ -71,7 +73,8 @@ assert(
   "admin must keep the direct Render origin only for WebSocket transport",
 );
 assert(
-  admin.includes("const WS_API_URL = IS_LOCAL ? API_URL : PROD_WS_URL;"),
+  admin.includes("const WS_API_URL = IS_LOCAL ? API_URL") &&
+    admin.includes("? window.location.origin : PROD_WS_URL;"),
   "admin must route WebSocket transport independently from first-party HTTP",
 );
 const websocketFunctionStart = admin.indexOf(
@@ -104,7 +107,7 @@ assert(
 assert(
   server.includes("new WebSocket.Server({") &&
     server.includes("noServer: true") &&
-    server.includes("consumeAdminWebSocketTicket(ticket, origin)"),
+    server.includes("consumeTicket(ticket, origin)"),
   "server must authorize WebSocket upgrades before accepting clients",
 );
 assert(
@@ -135,3 +138,24 @@ assert(
 console.log(
   "admin browser session, first-party API, and CSP regression check passed",
 );
+
+// Exercise the rendered controls, including the evening before UTC midnight.
+const vm = require("node:vm");
+const rows = { activeTbody: [], pastTbody: [] };
+const table = target => ({ appendChild(row) { target.push(row.innerHTML); } });
+const draw = vm.runInNewContext(
+  admin.slice(admin.indexOf("function createRow("), admin.indexOf("async function fetchAndRenderBookings")) + "\nrenderBookings",
+  { document: { createElement: () => ({}) }, activeTbody: table(rows.activeTbody),
+    pastTbody: table(rows.pastTbody), noActiveMsg: { style: {} }, noPastMsg: { style: {} } },
+);
+const stay = { id: 12, bookingStatus: "confirmed", checkIn: "2027-01-01", checkOut: "2027-01-08", paymentLinked: true };
+draw({ active: [stay], completed: [{ ...stay, paymentLinked: false }],
+  cancelled: [{ ...stay, bookingStatus: "cancelled" }] });
+assert.match(rows.activeTbody[0], /1\/1\/2027/);
+assert.match(rows.activeTbody[0], /1\/8\/2027/);
+assert.match(rows.activeTbody[0], /btn-cancel/);
+assert.doesNotMatch(rows.activeTbody[0], /btn-delete/);
+assert.match(rows.pastTbody[0], /btn-delete/);
+assert.doesNotMatch(rows.pastTbody.join(""), /btn-cancel/);
+assert.doesNotMatch(rows.pastTbody[1], /btn-delete/);
+console.log("Booking dates, active controls and protected payment history passed");
