@@ -184,7 +184,20 @@ async function run(){
       JWT_SECRET:randomUUID(),RESERVATIONS_DB_PATH:database,
       AIRBNB_ICAL_URL:'http://127.0.0.1:'+upstream.address().port+'/fixture.ics',
       STRIPE_SECRET_KEY:stripeKey,STRIPE_WEBHOOK_SECRET:secret};
-    app=spawn(process.execPath,['-r','./qa/loopback.cjs','candidate/server/index.js'],{env,stdio:'ignore'});
+    // This server uses a local-only Stripe SDK fixture for signature validation
+    // alongside mock checkout. Never load credentials from the parent process.
+    const launch = `
+      const http = require('node:http');
+      const listen = http.Server.prototype.listen;
+      http.Server.prototype.listen = function(port,ready) {
+        if (String(port)!=='3001' || process.env.NODE_ENV!=='test' ||
+            process.env.MOCK_PAYMENTS!=='true' || process.env.STRIPE_SECRET_KEY!=='sk_test_fixtureOnly')
+          throw Error('Invalid isolated webhook fixture');
+        return listen.call(this,3001,'127.0.0.1',ready);
+      };
+      require('./candidate/server/index.js');
+    `;
+    app=spawn(process.execPath,['-e',launch],{env,stdio:['ignore','ignore','inherit']});
     for(let i=0;i<80;i++){
       assert.equal(app.exitCode,null);
       if(await fetch(base+'/health').then(r=>r.ok).catch(()=>false))break;

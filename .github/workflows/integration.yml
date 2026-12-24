@@ -2,7 +2,7 @@ name: Synthetic webhook, calendar and touch
 on:
   push:
     branches: ['test/issue-88-browser-checkout']
-    paths: [.github/workflows/integration.yml, qa/integration.cjs, qa/loopback.cjs]
+    paths: [.github/workflows/integration.yml, qa/integration.cjs]
 permissions:
   contents: read
 jobs:
