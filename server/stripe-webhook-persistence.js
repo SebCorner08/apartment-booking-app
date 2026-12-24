@@ -1,3 +1,4 @@
+const { insertConfirmedBooking } = require("./confirmed-booking");
 const { run, get } = require("./db-promises");
 
 function validateKeyedManualChargeSession(charge, session) {
@@ -114,36 +115,10 @@ async function persistBooking(db, session) {
 
   const rentalType = metadata.rental_type || "short_stay";
   const guests = parseInt(metadata.guests, 10) || 2;
-  const insert = await run(
-    db,
-    `INSERT OR IGNORE INTO bookings
-       (checkIn, checkOut, bookingStatus, stripePaymentId, rental_type, guests)
-     VALUES (?, ?, 'confirmed', ?, ?, ?)`,
-    [checkIn, checkOut, session.id, rentalType, guests],
-  );
-
-  if (insert.changes === 0) {
-    const existing = await get(
-      db,
-      `SELECT id, checkIn, checkOut, bookingStatus
-       FROM bookings WHERE stripePaymentId = ?`,
-      [session.id],
-    );
-    if (!existing) {
-      throw new Error(
-        `Booking for Stripe session ${session.id} was ignored but no existing booking was found`,
-      );
-    }
-    if (
-      existing.checkIn !== checkIn ||
-      existing.checkOut !== checkOut ||
-      existing.bookingStatus !== "confirmed"
-    ) {
-      throw new Error(
-        `Existing booking for Stripe session ${session.id} does not match the paid session`,
-      );
-    }
-  } else {
+  const insert = await insertConfirmedBooking(db, {
+    checkIn, checkOut, sessionId: session.id, rentalType, guests, holdId,
+  });
+  if (insert.changes > 0) {
     console.log(`✅ Reserva confirmada vía webhook: ${checkIn} → ${checkOut}`);
   }
 
