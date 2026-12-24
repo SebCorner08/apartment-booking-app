@@ -1,0 +1,52 @@
+name: Isolated guest checkout
+on:
+  push:
+    branches: ['test/issue-88-browser-checkout']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa
+      - uses: actions/checkout@v4
+        with:
+          ref: 952236c7dc00ae919e22ea966e7bcbaa073fee15
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - name: Install candidate and temporary browser tools
+        run: |
+          git -C candidate rev-parse HEAD
+          (cd candidate && npm ci)
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund playwright-core@1.57.0 flatpickr@4.6.13 swiper@11.2.10 aos@2.3.4
+          google-chrome --version
+      - name: Verify guest checkout on loopback
+        env:
+          NODE_ENV: test
+          MOCK_PAYMENTS: 'true'
+          DOMAIN: http://127.0.0.1:3001
+          ALLOWED_ORIGINS: http://127.0.0.1:3001
+          PORT: '3001'
+          ADMIN_PASSWORD: isolated-fixture
+          JWT_SECRET: only-for-an-ephemeral-test-database
+        run: |
+          temp="$(mktemp -d)"
+          export RESERVATIONS_DB_PATH="$temp/reservations.db"
+          export NODE_PATH="$RUNNER_TEMP/tools/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node -r ./qa/loopback.cjs candidate/server/index.js &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" || true; rm -rf "$temp"' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 "$DOMAIN/health"
+          test -f "$RESERVATIONS_DB_PATH"
+          curl -fsS -c "$temp/cookies" -H "Origin: $DOMAIN" --json '{"password":"isolated-fixture"}' "$DOMAIN/api/admin/login" >/dev/null
+          curl -fsS -b "$temp/cookies" -H "Origin: $DOMAIN" --json '{"weekly_rate":900,"monthly_rate":4000,"nightly_rate":150,"cleaning_fee":100,"minimum_nights":7,"mecklenburg_sales":8.25,"mecklenburg_occupancy":8}' "$DOMAIN/api/admin/tax-settings"
+          curl -fsS "$DOMAIN/api/weekly-rate" | node -e "const v=JSON.parse(require('node:fs').readFileSync(0)); require('node:assert')(v.available && v.weekly_rate===900); console.log('Weekly pricing persisted')"
+          node qa/guest.cjs
