@@ -32,6 +32,11 @@ try {
       const menu = find("#nav-menu-mobile");
       find(".nav-toggle").click();
       check(!menu.inert && menu.classList.contains("show-menu"), "menu opens");
+      check(find(".nav-toggle").tagName === "BUTTON", "keyboard menu toggle");
+      check(getComputedStyle(menu).overflowY === "auto", "menu scroll enabled");
+      menu.scrollTop = menu.scrollHeight;
+      const reviews = rect('.nav-link-mobile[href="#reviews"]');
+      check(reviews.top >= 0 && reviews.bottom <= innerHeight + 1, "last link reachable");
       menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       check(menu.inert && document.activeElement === find(".nav-toggle"), "menu closes");
       find(".contact-fab summary").click();
@@ -49,7 +54,7 @@ try {
       parent.document.body.dataset.result = "pass";
     } catch (e) { parent.document.body.dataset.result = "fail-" + e.message; }
   };
-  for (const [width, height] of [[360, 640], [390, 844], [844, 390], [1024, 768]]) {
+  for (const [width, height] of [[360, 640], [390, 844], [844, 390], [932, 430], [1024, 768]]) {
     const page = html + `<script>window.Swiper = class {}; window.AOS = { init() {} };
       const WIDTH=${width};
       document.addEventListener("DOMContentLoaded", ${probe});</script>`;

@@ -339,14 +339,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ============ VALIDACIONES ============
 
-  function isRangeAvailable(checkInDate, checkOutDate) {
-    let current = new Date(checkInDate);
-    const end = new Date(checkOutDate);
-    while (current < end) {
-      if (isDateDisabled(current)) return false;
-      current.setDate(current.getDate() + 1);
-    }
-    return true;
+  // Compare ISO calendar days. A checkout never occupies the following night.
+  function isRangeAvailable(checkIn, checkOut) {
+    return availabilityLoaded && checkIn < checkOut &&
+      !bookedDateRanges.some(r => r.from < checkOut && checkIn < r.to);
   }
 
   // ============ PRECIO ============
@@ -505,13 +501,12 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         // Calcular fechas de check-in y check-out para el calendario
-        const start = new Date(`${startDate}T00:00:00`);
-        const end = new Date(start);
-        end.setMonth(start.getMonth() + months + 1, 0);
-        end.setDate(Math.min(start.getDate(), end.getDate()));
-        const checkIn = formatDateLocal(start);
-        const checkOut = formatDateLocal(end);
-        if (!isRangeAvailable(start, end)) {
+        const checkIn = startDate;
+        const [year, month, day] = checkIn.split("-").map(Number);
+        const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+        const checkOut = new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)))
+          .toISOString().slice(0, 10);
+        if (!isRangeAvailable(checkIn, checkOut)) {
           bookingMessage.textContent = "One or more dates in this range are no longer available. Please select different dates.";
           bookingMessage.className = "booking-message error";
           return;
@@ -633,7 +628,7 @@ document.addEventListener("DOMContentLoaded", () => {
           (checkOutDate - checkInDate) / (1000 * 60 * 60 * 24),
         );
 
-        if (!isRangeAvailable(checkInDate, checkOutDate)) {
+        if (!isRangeAvailable(checkIn, checkOut)) {
           bookingMessage.textContent =
             "One or more dates in this range are no longer available. Please select different dates.";
           bookingMessage.className = "booking-message error";

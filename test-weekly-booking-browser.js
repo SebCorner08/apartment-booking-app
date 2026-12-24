@@ -77,11 +77,17 @@ function harness({ available = true, ranges = [], extra = {} } = {}) {
   assert.equal(departure.options.disable[0](new Date(2027, 2, 2)), true);
   assert.equal(departure.options.disable[0](new Date(2027, 3, 2)), true);
 
+  const originalTimezone = process.env.TZ;
+  process.env.TZ = "Africa/Cairo";
   for (const [checkIn, checkOut] of [
+    ["2027-03-15", "2027-04-15"],
     ["2027-01-31", "2027-02-28"], ["2028-01-31", "2028-02-29"],
     ["2027-12-31", "2028-01-31"], ["2027-03-08", "2027-04-08"],
   ]) {
-    const stay = harness({ extra: { checkIn, checkOut } });
+    const stay = harness({
+      ranges: [{ from: checkOut, to: "2029-01-01" }],
+      extra: { checkIn, checkOut },
+    });
     await flush();
     stay.element("monthly-start").value = checkIn;
     stay.element("monthly-duration").value = "1";
@@ -97,6 +103,9 @@ function harness({ available = true, ranges = [], extra = {} } = {}) {
     stay.element("confirm-cancel").listeners.click();
     await submit;
   }
+
+  if (originalTimezone === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTimezone;
 
   const success = fs.readFileSync("public/success.html", "utf8").split("<script>")[1].split("</script>")[0];
   async function verify(search, ok, booking) {

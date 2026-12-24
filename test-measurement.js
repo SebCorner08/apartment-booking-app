@@ -9,21 +9,25 @@ function page(pathname, source = enabled, gpc = false) {
   const nodes = {}, scripts = [];
   const location = { pathname, protocol: "https:", search: pathname === "/" ? "" : "?session_id=private", hash: "" };
   const window = { location };
+  const tab = new Map();
   const context = {
+    crypto: require("node:crypto").webcrypto,
+    sessionStorage: { getItem: key => tab.get(key), setItem: (k,v) => tab.set(k,v) },
     window, location, URLSearchParams, navigator: { globalPrivacyControl: gpc },
-    history: { replaceState() { location.search = ""; } },
+    history: { replaceState(state) { this.state = state; location.search = ""; } },
     document: {
       getElementById: id => nodes[id] ||= {},
       createElement: () => ({}),
       head: { appendChild(tag) {
         assert.equal(location.search, "");
-        scripts.push(tag.src);
+        scripts.push(tag);
       } },
     },
     localStorage: { getItem: key => choices.get(key), setItem: (k, v) => choices.set(k, v) },
   };
   vm.runInNewContext(source, context);
-  return { window, nodes, scripts };
+  window.history = context.history;
+  return { window, nodes, scripts, context };
 }
 const receipt = { bookingId: 9, transactionId: "booking-9", amount: 1200.5, currency: "USD" };
 assert.equal(page("/", raw).scripts.length, 0);
@@ -43,6 +47,13 @@ for (const bad of [{ amount: 0 }, { currency: "EUR" }, { transactionId: "private
 }
 paid.window.reportVerifiedStay(receipt);
 assert.equal(paid.scripts.length, 2);
+assert.equal(paid.window.dataLayer.at(-1)[0], "config");
+assert.equal(paid.window.fbq.queue.at(-1)[1], "PageView");
+function ready(p) {
+  p.window.fbq.callMethod = (...args) => p.window.fbq.queue.push(args);
+  for (const tag of p.scripts) tag.onload();
+}
+ready(paid);
 const event = paid.window.dataLayer.at(-1);
 assert.equal(event[1], "conversion");
 assert.equal(event[2].transaction_id, "booking-9");
@@ -53,6 +64,47 @@ assert.equal(meta[3].eventID, receipt.transactionId);
 assert.doesNotMatch(JSON.stringify([event, meta]), /private/);
 const repeat = page("/success.html");
 repeat.window.reportVerifiedStay(receipt);
+ready(repeat);
 assert.equal(repeat.window.dataLayer.at(-1)[0], "config");
 assert.equal(repeat.window.fbq.queue.at(-1)[1], "PageView");
-console.log("PASS: tracking defaults, consent, verified value, privacy and replay");
+const changed = page("/success.html", enabled.replace("/Label", "/Replacement"));
+changed.window.reportVerifiedStay(receipt);
+ready(changed);
+assert.equal(changed.window.dataLayer.at(-1)[1], "conversion");
+assert.equal(changed.window.fbq.queue.at(-1)[1], "PageView");
+const interrupted = page("/success.html");
+const next = { ...receipt, transactionId: "booking-10", bookingId: 10 };
+interrupted.window.reportVerifiedStay(next);
+interrupted.scripts[0].onload();
+const retry = page("/success.html");
+retry.window.reportVerifiedStay(next);
+ready(retry);
+assert.equal(retry.window.dataLayer.at(-1)[0], "config");
+assert.equal(retry.window.fbq.queue.at(-1)[1], "Purchase");
+assert.doesNotMatch(JSON.stringify([...choices]), /private/);
+assert.doesNotMatch(JSON.stringify(paid.window.history.state), /private/);
+const csp = fs.readFileSync("netlify.toml","utf8");
+assert.match(csp, /script-src [^;]*https:\/\/www\.google\.com /);
+assert.match(csp, /connect-src [^;]*https:\/\/ad\.doubleclick\.net /);
+(async () => {
+  const success = fs.readFileSync("public/success.html","utf8").split("<script>")[1].split("</script>")[0];
+  const message = {};
+  let onReady, requests = 0;
+  const context = { ...paid.context, AbortSignal,
+    document: { addEventListener: (_, cb) => { onReady=cb; }, getElementById: () => message },
+    fetch: async (_, options) => {
+      requests++;
+      assert.equal(JSON.parse(options.body).sessionId, "private");
+      return { ok:true, json:async()=>({...receipt, checkIn:"2027-01-01",checkOut:"2027-01-08"}) };
+    },
+  };
+  vm.runInNewContext(success, context);
+  await onReady();
+  assert.equal(requests,1);
+  assert.match(message.textContent,/Reservation #9 confirmed/);
+  context.window.history.state = null;
+  await onReady();
+  assert.equal(requests,1);
+  assert.match(message.textContent,/Missing payment reference/);
+  console.log("PASS: consent, refresh verification, privacy, CSP, destination dedup and partial retries");
+})().catch(error => {console.error(error);process.exitCode=1;});

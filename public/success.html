@@ -27,7 +27,13 @@
 
       document.addEventListener("DOMContentLoaded", async () => {
         const messageEl = document.getElementById("message");
-        const sessionId = new URLSearchParams(window.location.search).get("session_id");
+        let sessionId = new URLSearchParams(window.location.search).get("session_id");
+        if (!window.location.search && !window.location.hash) {
+          try {
+            const key = window.history?.state?.checkoutKey;
+            if (/^checkout-[a-f0-9-]{36}$/.test(key)) sessionId = sessionStorage.getItem(key);
+          } catch { /* no tab storage */ }
+        }
         if (!sessionId) {
           messageEl.textContent = "Missing payment reference. Open the original checkout link or contact your host before paying again.";
           return;

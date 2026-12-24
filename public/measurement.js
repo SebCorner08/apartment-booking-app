@@ -17,11 +17,21 @@
   function save(key, value) {
     try { localStorage.setItem(key, value); } catch { /* no persistent choice */ }
   }
-  function script(src) {
+  function script(src, provider, destination, report) {
+    const transaction = receipt;
+    const marker = transaction && ["reported", provider, destination, transaction.transactionId].join(":");
     const tag = document.createElement("script");
     tag.async = true;
     tag.src = src;
     tag.referrerPolicy = "no-referrer";
+    // Keep retries possible until this destination has accepted the event.
+    tag.onload = () => {
+      if (!marker || read(marker) || read(consentKey) !== "yes") return;
+      try {
+        report(transaction);
+        save(marker, "yes");
+      } catch { /* retry on a subsequent verified visit */ }
+    };
     document.head.appendChild(tag);
   }
   function load() {
@@ -36,7 +46,12 @@
       window.gtag = function () { window.dataLayer.push(arguments); };
       window.gtag("js", new Date());
       window.gtag("config", id, { allow_ad_personalization_signals: false });
-      script("https://www.googletagmanager.com/gtag/js?id=" + id);
+      script("https://www.googletagmanager.com/gtag/js?id=" + id, "google", google,
+        ({ transactionId, amount: value, currency }) => {
+          window.gtag("event", "conversion", {
+            send_to: google, transaction_id: transactionId, value, currency,
+          });
+        });
     }
     if (hasMeta) {
       const fbq = function () {
@@ -51,17 +66,12 @@
       fbq("set", "autoConfig", false, meta);
       fbq("init", meta);
       fbq("track", "PageView");
-      script("https://connect.facebook.net/en_US/fbevents.js");
+      script("https://connect.facebook.net/en_US/fbevents.js", "meta", meta,
+        ({ transactionId, amount: value, currency }) => {
+          if (typeof window.fbq.callMethod !== "function") throw new Error("Pixel unavailable");
+          window.fbq("track", "Purchase", { value, currency }, { eventID: transactionId });
+        });
     }
-    if (!receipt) return;
-    const { transactionId, amount: value, currency } = receipt;
-    const key = "reported-" + transactionId;
-    if (read(key)) return;
-    if (hasGoogle) window.gtag("event", "conversion", {
-      send_to: google, transaction_id: transactionId, value, currency,
-    });
-    if (hasMeta) window.fbq("track", "Purchase", { value, currency }, { eventID: transactionId });
-    save(key, "yes");
   }
   if (successPage) {
     window.reportVerifiedStay = booking => {
@@ -69,7 +79,15 @@
           !Number.isSafeInteger(booking.bookingId) || booking.bookingId <= 0 ||
           booking.currency !== "USD" || !Number.isFinite(booking.amount) ||
           booking.amount <= 0 || read(consentKey) !== "yes") return;
-      history.replaceState(null, "", "/success.html");
+      // Only scrub the URL when this tab can re-verify the receipt on refresh.
+      const reference = new URLSearchParams(location.search).get("session_id");
+      if (reference) {
+        const key = "checkout-" + crypto.randomUUID();
+        try {
+          sessionStorage.setItem(key, reference);
+          history.replaceState({ checkoutKey: key }, "", "/success.html");
+        } catch { return; }
+      }
       receipt = { transactionId: booking.transactionId, amount: booking.amount, currency: booking.currency };
       load();
     };
