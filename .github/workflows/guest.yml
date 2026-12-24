@@ -109,6 +109,7 @@ jobs:
           export RESERVATIONS_DB_PATH="$temp/reservations.db"
           export NODE_PATH="$RUNNER_TEMP/tools/node_modules"
           export CHROME_PATH="$(command -v google-chrome)"
+          export STRIPE_WEBHOOK_SECRET="whsec_$(node -p "require('node:crypto').randomUUID()")"
           STRIPE_SECRET_KEY="$sandbox_key" node -r ./qa/loopback.cjs candidate/server/index.js >"$temp/server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" || true; rm -rf "$temp"' EXIT

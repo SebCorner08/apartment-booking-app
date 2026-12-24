@@ -52,7 +52,23 @@ async function run(){
         stage=mode+' expire';
         const expired=await stripe.checkout.sessions.expire(session.id);
         assert.equal(expired.status,'expired');
-        console.log('PASS expired',mode);
+        // This loopback app cannot receive remote webhooks. Deliver a local
+        // SDK-signed expiry after confirming the actual test session expired.
+        stage=mode+' active hold';
+        assert.deepEqual(await (await fetch(base+'/api/bookings')).json(),[{from:start,to:end}]);
+        stage=mode+' signed expiry replay';
+        const payload=JSON.stringify({id:'evt_local_'+mode,object:'event',livemode:false,
+          type:'checkout.session.expired',data:{object:{id:expired.id,object:'checkout.session',
+            livemode:false,status:expired.status,payment_status:expired.payment_status,
+            metadata:{hold_id:expired.metadata.hold_id}}}});
+        const signature=stripe.webhooks.generateTestHeaderString({payload,secret:process.env.STRIPE_WEBHOOK_SECRET});
+        for(let delivery=0;delivery<2;delivery++){
+          const result=await fetch(base+'/api/stripe/webhook',{method:'POST',redirect:'error',
+            headers:{'Content-Type':'application/json','Stripe-Signature':signature},body:payload});
+          assert.equal(result.status,200);
+        }
+        assert.deepEqual(await (await fetch(base+'/api/bookings')).json(),[]);
+        console.log('PASS expired, active hold released after signed local webhook and replay',mode);
       }
     }
   }
