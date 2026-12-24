@@ -89,7 +89,9 @@ function addDays(dateStr, n) {
 
 function addMonths(dateStr, months) {
   const d = new Date(`${dateStr}T00:00:00Z`);
+  const day = d.getUTCDate();
   d.setUTCMonth(d.getUTCMonth() + months);
+  if (d.getUTCDate() !== day) d.setUTCDate(0);
   return d.toISOString().split("T")[0];
 }
 
@@ -338,9 +340,12 @@ function dbRun(sql, params = []) {
     monthly_rate: 1, // intento de manipulación
     guests: 2,
   });
+  const monthlyStart = addDays(ci3, 75);
+  const monthlyEnd = addMonths(monthlyStart, 3);
+  const expectedMonthly = monthlyEnd >= addDays(monthlyStart, 90) ? 5400 : 6277.5;
   check(
-    "mensual libre creada con tarifa del servidor ($1800 × 3 + 8.25% = $5845.50)",
-    m2.status === 200 && m2.body.pricing.total === 5845.5,
+    "mensual libre creada con tarifa del servidor e impuestos según duración",
+    m2.status === 200 && m2.body.pricing.total === expectedMonthly,
     `status=${m2.status} total=${m2.body.pricing && m2.body.pricing.total}`,
   );
   check(

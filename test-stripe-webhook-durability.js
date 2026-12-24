@@ -46,7 +46,9 @@ async function createTestDb() {
      );
      CREATE UNIQUE INDEX idx_bookings_stripe_payment_id
        ON bookings(stripePaymentId) WHERE stripePaymentId IS NOT NULL;
+     CREATE TABLE external_blocks (checkIn TEXT, checkOut TEXT);
      CREATE TABLE booking_holds (
+       checkIn TEXT, checkOut TEXT, expires_at TEXT,
        id TEXT PRIMARY KEY,
        stripe_session_id TEXT,
        status TEXT DEFAULT 'active'
