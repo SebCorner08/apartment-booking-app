@@ -39,8 +39,20 @@ jobs:
           }
           NODE
       - run: npm ci
+      - name: Inspect native tooling compatibility for issue 76
+        run: |
+          cat node_modules/sqlite3/deps/extract.js || true
+          npm view node-gyp@13.2.0 engines dependencies.tar
+          npm view node-gyp@12 version | tail -3
+          mkdir "$RUNNER_TEMP/audit76"
+          cp package.json package-lock.json "$RUNNER_TEMP/audit76/"
+          (cd "$RUNNER_TEMP/audit76" && npm pkg set 'overrides.node-gyp=13.2.0' && npm install --package-lock-only --ignore-scripts) || echo "Inspect proposal"
+          diff -u package-lock.json "$RUNNER_TEMP/audit76/package-lock.json" || test $? -eq 1
       - name: Rebuild sqlite3 from source
-        run: npm rebuild sqlite3 --build-from-source
+        run: |
+          node_root="$(dirname "$(dirname "$(command -v node)")")"
+          test -r "$node_root/include/node/node.h"
+          npm_config_nodedir="$node_root" npm rebuild sqlite3 --build-from-source
       - name: Verify sqlite3 native load
         run: node -e "require('sqlite3'); console.log('sqlite3 native load ok')"
       - name: Audit production dependencies
