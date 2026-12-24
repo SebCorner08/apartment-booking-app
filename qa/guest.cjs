@@ -65,13 +65,21 @@ async function run() {
         assert.equal(await page.innerText('#confirm-checkout'),end);
         const box=await page.locator('#confirm-accept').boundingBox();
         assert.ok(box && box.x>=0 && box.x+box.width<=width+1);
-        const checkout=page.waitForResponse(base+'/api/create-checkout-session');
-        const receipt=page.waitForResponse(r=>r.url()===base+'/api/bookings' && r.request().method()==='POST');
-        await page.click('#confirm-accept');
-        const session=await (await checkout).json();
+        // Capture response before Chromium discards the prior document on redirect.
+        let session;
+        await page.route(base+'/api/create-checkout-session', async route=>{
+          const response=await route.fetch({maxRedirects:0});
+          session=await response.json();
+          return route.fulfill({response});
+        });
+        const [receipt]=await Promise.all([
+          page.waitForResponse(r=>r.url()===base+'/api/bookings' && r.request().method()==='POST'),
+          page.click('#confirm-accept'),
+        ]);
+        const booking=await receipt.json();
         assert.match(session.id,/^mock_/);
         assert.equal(session.pricing.total,Number(total));
-        const booking=await (await receipt).json();
+
         assert.equal(booking.amount,Number(total));
         const status='Reservation #'+booking.bookingId+' confirmed. Arrival '+start+'. Departure '+end+'.';
         await page.getByText(status,{exact:true}).waitFor();
@@ -87,10 +95,23 @@ async function run() {
         assert.deepEqual(errors,[]);
         assert.deepEqual(forbidden,[]);
       } catch(e){
-        console.error(mode,errors,forbidden,await page.locator('#booking-message,#message').allTextContents());
+        console.error(e.message,mode,errors,forbidden,await page.locator('#booking-message,#message').allTextContents());
         throw e;
       } finally {await page.close();}
     }
+    for (const [rental_type,checkIn,checkOut,expected] of [
+      ['weekly',date(1,1),date(1,8),409],
+      ['weekly',date(4,1),date(4,7),400],
+      ['short_stay',date(4,1),date(4,7),400],
+    ]) {
+      const response=await fetch(base+'/api/create-checkout-session',{
+        method:'POST',headers:{'Content-Type':'application/json', Origin:base},
+        body:JSON.stringify({rental_type,checkIn,checkOut,guests:2}),
+      });
+      assert.equal(response.status,expected, rental_type+' '+checkIn+' to '+checkOut);
+      assert.ok((await response.json()).error);
+    }
+    console.log('PASS overlap 409, incomplete week 400, and below-minimum short stay 400');
     console.log('PASS missing and invalid references, contact links and no external payment or marketing requests');
   } finally {await browser.close();}
 }
