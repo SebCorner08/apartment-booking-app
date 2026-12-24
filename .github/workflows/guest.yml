@@ -74,12 +74,21 @@ jobs:
             sandbox_key="${sandbox_key#STRIPE_TEST_SECRET_KEY=}"
             trim_sandbox_key
           fi
+          case "$sandbox_key" in
+            \"*\") sandbox_key="${sandbox_key#\"}"; sandbox_key="${sandbox_key%\"}" ;;
+            \'*\') sandbox_key="${sandbox_key#\'}"; sandbox_key="${sandbox_key%\'}" ;;
+          esac
           if [[ ! "$sandbox_key" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
             case "$sandbox_key" in
               '') echo 'Sandbox credential missing' ;;
+              STRIPE_TEST_SECRET_KEY|STRIPE_SECRET_KEY) echo 'Sandbox credential literal name' ;;
               sk_live_*|rk_live_*|pk_live_*) echo 'Sandbox credential live' ;;
               pk_*) echo 'Sandbox credential publishable' ;;
-              *) echo 'Sandbox credential placeholder/invalid' ;;
+              *\**|*...*|*…*|*•*) echo 'Sandbox credential masked or abbreviated' ;;
+              *\"*|*\'*|*“*|*”*|*‘*|*’*) echo 'Sandbox credential quoted incorrectly' ;;
+              *[[:space:]]*) echo 'Sandbox credential contains whitespace' ;;
+              sk_test_*|rk_test_*) echo 'Sandbox credential malformed test key' ;;
+              *) echo 'Sandbox credential unrecognized' ;;
             esac
             exit 1
           fi
