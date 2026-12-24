@@ -1,3 +1,4 @@
+const { insertConfirmedBooking } = require("../confirmed-booking");
 const crypto = require("crypto");
 const { runWithBusyRetry } = require("../db-promises");
 
@@ -84,14 +85,8 @@ function createBookingService({ db, holdMinutes }) {
       [sessionId]));
   }
 
-  function recordConfirmedBooking({ checkIn, checkOut, sessionId, rentalType, guests }) {
-    // The browser confirmation insert must not be committed/rolled back as part
-    // of another customer's createHold transaction on this connection.
-    return queueHoldWrite(() => runWithBusyRetry(db,
-      `INSERT OR IGNORE INTO bookings
-       (checkIn, checkOut, bookingStatus, stripePaymentId, rental_type, guests)
-       VALUES (?, ?, 'confirmed', ?, ?, ?)`,
-      [checkIn, checkOut, sessionId, rentalType, guests]));
+  function recordConfirmedBooking(details) {
+    return queueHoldWrite(() => insertConfirmedBooking(db, details, runWithBusyRetry));
   }
 
   function confirmHold(holdId, sessionId) {

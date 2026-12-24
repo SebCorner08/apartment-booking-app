@@ -19,8 +19,12 @@ function createPricingService(db) {
     pricePerNight,
     cleaningFee = DEFAULT_PRICING.cleaning_fee,
     taxRates = null,
+    stayNights = nights,
   ) {
     if (!taxRates) taxRates = getTaxConfig();
+    // One continuous reservation for the same renter. NC G.S. 105-164.4F(e)(2)
+    // and 153A-155(c) apply the same 90-day threshold to both taxes.
+    if (stayNights >= 90) taxRates = { mecklenburg_sales: 0, mecklenburg_occupancy: 0 };
     const subtotal = nights * pricePerNight;
     const taxableBase = subtotal + cleaningFee;
     const salesTax = (taxableBase * taxRates.mecklenburg_sales) / 100;
@@ -44,26 +48,26 @@ function createPricingService(db) {
     };
   }
 
-  function calculateMonthlyPrice(months, monthlyRate, taxRates = null) {
-    if (!taxRates) taxRates = getTaxConfig();
-    const subtotal = months * monthlyRate;
-    const salesTax = (subtotal * taxRates.mecklenburg_sales) / 100;
-    const totalTax = salesTax;
-    const total = subtotal + totalTax;
-    return {
-      rental_type: "monthly",
-      months,
-      monthly_rate: monthlyRate,
-      subtotal: Math.round(subtotal * 100) / 100,
-      mecklenburg_sales_tax: Math.round(salesTax * 100) / 100,
-      mecklenburg_occupancy_tax: 0,
-      total_tax: Math.round(totalTax * 100) / 100,
-      total: Math.round(total * 100) / 100,
-      tax_rates: {
-        mecklenburg_sales: taxRates.mecklenburg_sales,
-        mecklenburg_occupancy: taxRates.mecklenburg_occupancy,
-      },
-    };
+  function monthlyDuration(checkIn, months) {
+    if (!Number.isInteger(months) || months < 1 || months > 12 ||
+        typeof checkIn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(checkIn)) return null;
+    const start = new Date(checkIn + "T00:00:00Z");
+    if (!Number.isFinite(+start) || start.toISOString().slice(0, 10) !== checkIn) return null;
+    const end = new Date(start);
+    end.setUTCMonth(start.getUTCMonth() + months + 1, 0);
+    end.setUTCDate(Math.min(start.getUTCDate(), end.getUTCDate()));
+    if (end.getUTCFullYear() > 9999) return null;
+    return { checkIn, checkOut: end.toISOString().slice(0, 10), nights: (end - start) / 86400000 };
+  }
+
+  function calculateMonthlyPrice(months, monthlyRate, taxRates, duration) {
+    // Legacy undated quotes are unambiguous except for a three-month stay.
+    if (!duration && months === 3) throw new Error("Start date required");
+    const stayNights = duration ? duration.nights : months * 28;
+    const { nightly_rate, nights, cleaning_fee, ...pricing } = calculateTotalPrice(
+      months, monthlyRate, 0, taxRates, stayNights,
+    );
+    return { ...pricing, ...duration, rental_type: "monthly", months, monthly_rate: monthlyRate };
   }
 
   function weeklyDuration(checkIn, checkOut) {
@@ -81,7 +85,7 @@ function createPricingService(db) {
   function calculateWeeklyPrice(weeks, weeklyRate, cleaningFee, taxRates) {
     // Use the same fee, tax and rounding policy as short stays, once per stay.
     const { nightly_rate, ...pricing } = calculateTotalPrice(
-      weeks, weeklyRate, cleaningFee, taxRates,
+      weeks, weeklyRate, cleaningFee, taxRates, weeks * 7,
     );
     return {
       ...pricing,
@@ -156,6 +160,7 @@ function createPricingService(db) {
     calculateMonthlyPrice,
     calculateWeeklyPrice,
     weeklyDuration,
+    monthlyDuration,
     loadRatesFromDB,
     loadTaxSettingsFromDB,
     savePricingSettings,
