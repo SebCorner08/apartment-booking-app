@@ -38,15 +38,6 @@ jobs:
             process.exit(1);
           }
           NODE
-      - name: Preview dependency-only patch for issue 76
-        run: |
-          mkdir "$RUNNER_TEMP/audit76"
-          cp package.json package-lock.json "$RUNNER_TEMP/audit76/"
-          tar_version="$(npm view tar@latest version)"
-          echo "Checking native module override tar $tar_version"
-          (cd "$RUNNER_TEMP/audit76" && npm pkg set "overrides.tar=$tar_version" && npm audit fix --package-lock-only --ignore-scripts) || echo "Inspect isolated preview"
-          diff -u package.json "$RUNNER_TEMP/audit76/package.json" || test $? -eq 1
-          diff -u package-lock.json "$RUNNER_TEMP/audit76/package-lock.json" || test $? -eq 1
       - run: npm ci
       - name: Rebuild sqlite3 from source
         run: npm rebuild sqlite3 --build-from-source
