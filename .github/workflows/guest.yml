@@ -63,12 +63,26 @@ jobs:
         run: |
           set +x
           umask 077
-          if [[ ! "${STRIPE_TEST_SECRET_KEY:-}" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
-            echo "Sandbox credential unavailable or not a test key"
+          sandbox_key="${STRIPE_TEST_SECRET_KEY:-}"
+          unset STRIPE_TEST_SECRET_KEY STRIPE_SECRET_KEY
+          trim_sandbox_key() {
+            sandbox_key="${sandbox_key#"${sandbox_key%%[![:space:]]*}"}"
+            sandbox_key="${sandbox_key%"${sandbox_key##*[![:space:]]}"}"
+          }
+          trim_sandbox_key
+          if [[ "$sandbox_key" == STRIPE_TEST_SECRET_KEY=* ]]; then
+            sandbox_key="${sandbox_key#STRIPE_TEST_SECRET_KEY=}"
+            trim_sandbox_key
+          fi
+          if [[ ! "$sandbox_key" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
+            case "$sandbox_key" in
+              '') echo 'Sandbox credential missing' ;;
+              sk_live_*|rk_live_*|pk_live_*) echo 'Sandbox credential live' ;;
+              pk_*) echo 'Sandbox credential publishable' ;;
+              *) echo 'Sandbox credential placeholder/invalid' ;;
+            esac
             exit 1
           fi
-          sandbox_key="$STRIPE_TEST_SECRET_KEY"
-          unset STRIPE_TEST_SECRET_KEY STRIPE_SECRET_KEY
           echo "Sandbox key prefix verified"
           temp="$(mktemp -d)"
           export RESERVATIONS_DB_PATH="$temp/reservations.db"
