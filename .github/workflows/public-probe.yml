@@ -1,0 +1,52 @@
+name: Public availability and quote smoke
+on:
+  push:
+    branches: ['test/issue-88-browser-checkout']
+    paths: ['.github/workflows/public-probe.yml']
+permissions: {}
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read public status and aggregate pricing
+        run: |
+          node --input-type=module <<'NODE'
+          const apex='https://escapelakenorman.com';
+          const www='https://www.escapelakenorman.com';
+          const api='https://escapelakenorman-api-l2da.onrender.com';
+          async function probe(label,url,body) {
+            const out={label};
+            try {
+              const response=await fetch(url,{redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(90000),
+                ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
+              out.status=response.status;
+              const mime=response.headers.get('content-type')?.split(';')[0];
+              if(['application/json','text/html','text/calendar','text/plain'].includes(mime))out.type=mime;
+              out.hsts=response.headers.has('strict-transport-security');
+              out.csp=response.headers.has('content-security-policy');
+              if([apex+'/',www+'/'].includes(response.headers.get('location')))out.location=response.headers.get('location');
+              if(response.ok && label==='calendar'){
+                out.count=((await response.text()).match(/^BEGIN:VEVENT\r?$/gm)||[]).length;
+              }else if(response.ok && mime==='application/json' && !['health','apex','www'].includes(label)){
+                const data=await response.json();
+                if(label==='bookings'){
+                  if(Array.isArray(data))out.count=data.length;
+                }else{
+                  for(const key of ['minimum_nights','nights','nightly_rate','weekly_rate','monthly_rate','cleaning_fee','subtotal','mecklenburg_sales','mecklenburg_occupancy','mecklenburg_sales_tax','mecklenburg_occupancy_tax','total_tax','total']){
+                    if(Number.isFinite(data[key]))out[key]=data[key];
+                  }
+                }
+              }else await response.body?.cancel();
+            }catch{out.status??=0;}
+            console.log('PUBLIC '+JSON.stringify(out));
+          }
+          await Promise.all([probe('apex',apex+'/'),probe('www',www+'/'),probe('health',api+'/health')]);
+          for(const [label,route] of [['tax','tax-rates'],['monthly','monthly-rate'],['bookings','bookings'],['calendar','calendar.ics']]){
+            await probe(label,api+'/api/'+route);
+          }
+          const calc=api+'/api/calculate-price';
+          await probe('weekly7',calc,{rental_type:'weekly',checkIn:'2027-01-01',checkOut:'2027-01-08'});
+          await probe('nightly10',calc,{rental_type:'short_stay',checkIn:'2027-01-08',checkOut:'2027-01-18'});
+          await probe('february',calc,{rental_type:'monthly',checkIn:'2027-02-01',months:1});
+          NODE
