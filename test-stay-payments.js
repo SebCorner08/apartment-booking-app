@@ -33,13 +33,14 @@ async function test() {
   const routes = {};
   const app = { get() {}, post(path, ...args) { routes[path] = args.at(-1); } };
   const session = { id: "cs_fixture", payment_status: "paid", currency: "usd" };
+  let retrievedSession = session;
   const sessions = {
     async create(payload) {
       session.metadata = payload.metadata;
       session.amount_total = payload.line_items[0].price_data.unit_amount;
       return session;
     },
-    async retrieve() { return session; },
+    async retrieve() { return retrievedSession; },
   };
   registerPricingRoutes(app, { pricingService, bookingService });
   registerPaymentRoutes(app, { pricingService, bookingService, maxGuests: 4, maxAdvanceMonths: 36,
@@ -71,9 +72,27 @@ async function test() {
   assert.deepEqual(checkout.pricing, quote);
   assert.equal(session.metadata.checkOut, quote.checkOut);
   const request = { sessionId: session.id, amount: 1 };
-  session.payment_status = "unpaid";
-  await post("bookings", request, 400);
-  session.payment_status = "paid";
+  const missingAmount = { ...session };
+  delete missingAmount.amount_total;
+  for (const [reason, invalid] of [
+    ["unpaid", { ...session, payment_status: "unpaid" }],
+    ["missing amount", missingAmount],
+    ["unsafe amount", { ...session, amount_total: Number.MAX_SAFE_INTEGER + 1 }],
+    ["fractional cents", { ...session, amount_total: 1.5 }],
+    ["zero amount", { ...session, amount_total: 0 }],
+    ["negative amount", { ...session, amount_total: -1 }],
+    ["non-USD currency", { ...session, currency: "eur" }],
+    ["mismatched session ID", { ...session, id: "cs_other" }],
+  ]) {
+    retrievedSession = invalid;
+    await post("bookings", request, 400);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM bookings").get().count, 0,
+      reason + " must not insert a booking");
+    const hold = sqlite.prepare("SELECT status FROM booking_holds WHERE id = ?")
+      .get(session.metadata.hold_id);
+    assert.equal(hold?.status, "active", reason + " must leave the original hold active");
+  }
+  retrievedSession = session;
   const receipt = await post("bookings", request, 201);
   assert.equal(receipt.amount, 3487.50);
   assert.equal(receipt.currency, "USD");
