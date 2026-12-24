@@ -228,7 +228,7 @@ nav a:hover::after {
 }
 
 .hero h1 {
-  font-size: 6.5rem;
+  font-size: clamp(2rem, 8vw, 6.5rem);
   color: #fff;
   text-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
 }
@@ -952,7 +952,7 @@ footer p {
     min-height: 85vh;
   }
   .hero h1 {
-    font-size: 3rem;
+    font-size: clamp(2rem, 9vw, 3rem);
   }
   .hero h2 {
     font-size: 1.1rem;

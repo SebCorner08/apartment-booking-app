@@ -72,6 +72,12 @@ document.addEventListener("DOMContentLoaded", () => {
    */
   function setRentalType(type) {
     currentRentalType = type;
+    const intro = document.getElementById("stay-intro");
+    if (intro) intro.textContent = type === "weekly"
+      ? "Spend a week by the lake. Choose seven nights or a multiple of seven to see the total with cleaning and taxes."
+      : type === "monthly"
+        ? "Settle in with a full kitchen, Wi-Fi and laundry. Pick your arrival date and the number of calendar months."
+        : "Choose your dates to see the full price before you pay.";
     const isMonthly = type === "monthly";
     document.getElementById("weekly-stay-help").hidden = type !== "weekly";
     if (priceDisplay) priceDisplay.innerHTML = "";
@@ -99,9 +105,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // Only select a campaign option on arrival. A delayed rate must never
+  // override a guest who has already chosen dates or another stay type.
+  let guestSelected = false;
   rentalBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.disabled) return;
+      guestSelected = true;
       rentalBtns.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       setRentalType(btn.dataset.type);
@@ -269,6 +279,12 @@ document.addEventListener("DOMContentLoaded", () => {
   // de precio consulta sus selecciones actuales.
   setRentalType("short_stay");
 
+  const params = window.location.search ? new URLSearchParams(window.location.search) : null;
+  const campaign = params?.get("utm_campaign") === "winter27" ? params.get("utm_content") : "";
+  if (campaign === "month" || campaign === "kitchen") {
+    document.querySelector('.rental-type-btn[data-type="monthly"]').click();
+  }
+
   // A weekly price is offered only after the owner configures it.
   fetch(`${API_URL}/api/weekly-rate`)
     .then((response) => response.ok ? response.json() : null)
@@ -277,6 +293,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const button = document.getElementById("weekly-rental-btn");
         button.hidden = false;
         button.disabled = false;
+        if (campaign === "week" && !guestSelected &&
+            !checkinPicker.selectedDates.length && !checkoutPicker.selectedDates.length) {
+          button.click();
+        }
       }
     })
     .catch(() => {}); // Keep the option unavailable if its price cannot load.

@@ -4,7 +4,7 @@ const { get, run } = require("./db-promises");
 // atomically on both confirmation paths. Unresolved conflicts require operator
 // reconciliation and must not be acknowledged as successful Stripe events.
 async function insertConfirmedBooking(db, {
-  checkIn, checkOut, sessionId, rentalType, guests, holdId,
+  checkIn, checkOut, sessionId, rentalType, guests, holdId, allowCancelledReplay = false,
 }, write = run) {
   if (!sessionId || !checkIn || !checkOut || checkIn >= checkOut) {
     throw new Error("Invalid paid booking");
@@ -32,8 +32,13 @@ async function insertConfirmedBooking(db, {
   const saved = await get(db,
     "SELECT id, checkIn, checkOut, bookingStatus FROM bookings WHERE stripePaymentId = ?",
     [sessionId]);
-  if (!saved || saved.checkIn !== checkIn || saved.checkOut !== checkOut ||
-      saved.bookingStatus !== "confirmed") {
+  const sameStay = saved && saved.checkIn === checkIn && saved.checkOut === checkOut;
+  // Only a verified webhook may acknowledge an already cancelled payment.
+  // A browser return must still fail instead of showing a confirmed receipt.
+  if (allowCancelledReplay && sameStay && saved.bookingStatus === "cancelled") {
+    return { changes: 0, cancelledReplay: true };
+  }
+  if (!sameStay || saved.bookingStatus !== "confirmed") {
     const error = new Error("Paid booking conflict requires reconciliation");
     error.code = "BOOKING_CONFLICT";
     throw error;
@@ -42,3 +47,4 @@ async function insertConfirmedBooking(db, {
 }
 
 module.exports = { insertConfirmedBooking };
+

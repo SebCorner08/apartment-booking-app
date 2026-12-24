@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const script = new vm.Script(fs.readFileSync("public/booking.js", "utf8"));
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
 
-function harness({ available = true, ranges = [], extra = {} } = {}) {
+function harness({ campaign = "", available = true, ranges = [], extra = {} } = {}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
@@ -22,7 +22,7 @@ function harness({ available = true, ranges = [], extra = {} } = {}) {
   }
   const buttons = ["short_stay", "weekly", "monthly"].map(type => {
     const btn = element(type === "weekly" ? "weekly-rental-btn" : `btn-${type}`);
-    btn.dataset = { type }; return btn;
+    btn.dataset = { type }; btn.click = () => btn.listeners.click(); return btn;
   });
   element("guests").value = "2";
   const pickers = {};
@@ -35,9 +35,9 @@ function harness({ available = true, ranges = [], extra = {} } = {}) {
     mecklenburg_occupancy_tax: 248, total: 3603.75,
     tax_rates: { mecklenburg_sales: 8.25, mecklenburg_occupancy: 8 }, ...extra };
   const context = vm.createContext({
-    document: { getElementById: element, querySelectorAll: () => buttons,
+    URLSearchParams, document: { querySelector: () => buttons[2], getElementById: element, querySelectorAll: () => buttons,
       addEventListener(type, cb) { if (type === "DOMContentLoaded") this.ready = cb; } },
-    window: { location: { hostname: "example.test", href: "" } },
+    window: { location: { hostname: "example.test", href: "", search: campaign ? "?utm_campaign=winter27&utm_content=" + campaign : "" } },
     localStorage: { setItem() {} }, console: { error() {} }, setInterval() {},
     AbortController, setTimeout, clearTimeout,
     flatpickr: (id, options) => pickers[id] = { options, selectedDates: [], set() {}, clear() { this.selectedDates = []; } },
@@ -67,6 +67,16 @@ function harness({ available = true, ranges = [], extra = {} } = {}) {
 }
 
 (async () => {
+  const weekly = harness({ campaign: "week" });
+  const unavailable = harness({ campaign: "week", available: false });
+  const longer = harness({ campaign: "month" });
+  const changed = harness({ campaign: "week" });
+  changed.select("monthly");
+  await flush();
+  assert.equal(weekly.element("weekly-stay-help").hidden, false);
+  assert.equal(unavailable.element("weekly-stay-help").hidden, true);
+  assert.equal(longer.element("monthly-fields").style.display, "block");
+  assert.equal(changed.element("monthly-fields").style.display, "block");
   const boundary = harness({ ranges: [{ from: "2027-03-01", to: "2027-03-31" }] });
   await flush();
   const arrival = boundary.pickers["#checkin"];

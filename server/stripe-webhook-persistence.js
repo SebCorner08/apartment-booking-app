@@ -118,7 +118,9 @@ async function persistBooking(db, session, confirmation = bookingEmail) {
   const guests = parseInt(metadata.guests, 10) || 2;
   const insert = await insertConfirmedBooking(db, {
     checkIn, checkOut, sessionId: session.id, rentalType, guests, holdId,
+    allowCancelledReplay: true,
   });
+  if (insert.cancelledReplay) return false;
   if (insert.changes > 0) {
     console.log(`✅ Reserva confirmada vía webhook: ${checkIn} → ${checkOut}`);
   }

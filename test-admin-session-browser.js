@@ -138,3 +138,24 @@ assert(
 console.log(
   "admin browser session, first-party API, and CSP regression check passed",
 );
+
+// Exercise the rendered controls, including the evening before UTC midnight.
+const vm = require("node:vm");
+const rows = { activeTbody: [], pastTbody: [] };
+const table = target => ({ appendChild(row) { target.push(row.innerHTML); } });
+const draw = vm.runInNewContext(
+  admin.slice(admin.indexOf("function createRow("), admin.indexOf("async function fetchAndRenderBookings")) + "\nrenderBookings",
+  { document: { createElement: () => ({}) }, activeTbody: table(rows.activeTbody),
+    pastTbody: table(rows.pastTbody), noActiveMsg: { style: {} }, noPastMsg: { style: {} } },
+);
+const stay = { id: 12, bookingStatus: "confirmed", checkIn: "2027-01-01", checkOut: "2027-01-08", paymentLinked: true };
+draw({ active: [stay], completed: [{ ...stay, paymentLinked: false }],
+  cancelled: [{ ...stay, bookingStatus: "cancelled" }] });
+assert.match(rows.activeTbody[0], /1\/1\/2027/);
+assert.match(rows.activeTbody[0], /1\/8\/2027/);
+assert.match(rows.activeTbody[0], /btn-cancel/);
+assert.doesNotMatch(rows.activeTbody[0], /btn-delete/);
+assert.match(rows.pastTbody[0], /btn-delete/);
+assert.doesNotMatch(rows.pastTbody.join(""), /btn-cancel/);
+assert.doesNotMatch(rows.pastTbody[1], /btn-delete/);
+console.log("Booking dates, active controls and protected payment history passed");

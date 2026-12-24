@@ -530,12 +530,14 @@
             }
           });
 
-        function createRow(booking) {
+        function createRow(booking, isPastOrCancelled) {
           const tr = document.createElement("tr");
           const statusClass = `status-${booking.bookingStatus}`;
-          const checkOutDate = new Date(booking.checkOut);
-          const isPastOrCancelled =
-            booking.bookingStatus !== "confirmed" || checkOutDate < new Date();
+          // The server groups stays by Davidson date. Display the civil date
+          // without converting midnight UTC into the previous local evening.
+          const formatDay = value => new Date(value).toLocaleDateString(
+            "en-US", { timeZone: "UTC" },
+          );
           const rentalType =
             booking.rental_type === "monthly" ? "Monthly" : booking.rental_type === "weekly" ? "Weekly" : "Short Stay";
           const typeBadge =
@@ -547,12 +549,8 @@
 
           tr.innerHTML = `
                 <td>${booking.id}</td>
-                <td>${new Date(booking.checkIn).toLocaleDateString(
-                  "en-US",
-                )}</td>
-                <td>${new Date(booking.checkOut).toLocaleDateString(
-                  "en-US",
-                )}</td>
+                <td>${formatDay(booking.checkIn)}</td>
+                <td>${formatDay(booking.checkOut)}</td>
                 <td>${typeBadge}</td>
                 ${
                   isPastOrCancelled
@@ -566,9 +564,9 @@
                         ? `<button class="btn-action btn-cancel" data-id="${booking.id}">Cancel</button>`
                         : ""
                     }
-                    <button class="btn-action btn-delete" data-id="${
-                      booking.id
-                    }">Delete</button>
+                    ${booking.paymentLinked === false
+                      ? `<button class="btn-action btn-delete" data-id="${booking.id}">Delete</button>`
+                      : ""}
                 </td>
             `;
           return tr;
@@ -583,12 +581,12 @@
             bookings.completed.length === 0 && bookings.cancelled.length === 0
               ? "block"
               : "none";
-          bookings.active.forEach((b) => activeTbody.appendChild(createRow(b)));
+          bookings.active.forEach((b) => activeTbody.appendChild(createRow(b, false)));
           bookings.completed.forEach((b) =>
-            pastTbody.appendChild(createRow(b)),
+            pastTbody.appendChild(createRow(b, true)),
           );
           bookings.cancelled.forEach((b) =>
-            pastTbody.appendChild(createRow(b)),
+            pastTbody.appendChild(createRow(b, true)),
           );
         }
 

@@ -219,7 +219,12 @@ function manualChargeRequestBody(error, code, chargeId) {
   return body;
 }
 
+const propertyCalendar = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
 function registerAdminRoutes(app, {
+  now = () => new Date(),
   loginLimiter,
   adminPassword,
   jwtSecret,
@@ -271,9 +276,12 @@ function registerAdminRoutes(app, {
   });
 
   app.get("/api/admin/bookings", checkAdminAuth, (req, res) => {
-    db.all("SELECT * FROM bookings ORDER BY checkIn DESC", [], (err, rows) => {
+    db.all(`SELECT id, checkIn, checkOut, bookingStatus, rental_type, guests,
+                   stripePaymentId IS NOT NULL AS paymentLinked
+            FROM bookings ORDER BY checkIn DESC`, [], (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
-      const nowStr = new Date().toISOString().split("T")[0];
+      const nowStr = propertyCalendar.format(now());
+      for (const row of rows) row.paymentLinked = Boolean(row.paymentLinked);
       res.json({
         active: rows.filter(
           (row) => row.bookingStatus === "confirmed" && row.checkOut > nowStr,
@@ -288,8 +296,8 @@ function registerAdminRoutes(app, {
 
   app.post("/api/admin/bookings/:id/cancel", checkAdminAuth, (req, res) => {
     db.run(
-      `UPDATE bookings SET bookingStatus = 'cancelled' WHERE id = ? AND bookingStatus = 'confirmed'`,
-      [req.params.id],
+      `UPDATE bookings SET bookingStatus = 'cancelled' WHERE id = ? AND bookingStatus = 'confirmed' AND checkOut > ?`,
+      [req.params.id, propertyCalendar.format(now())],
       function (err) {
         if (err) return res.status(500).json({ error: err.message });
         broadcastAdminUpdate();

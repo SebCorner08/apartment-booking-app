@@ -5,7 +5,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { createPricingService } = require("./server/services/pricing-service");
 const { createBookingService } = require("./server/services/booking-service");
 const { registerPricingRoutes } = require("./server/routes/pricing-routes");
-const { persistBooking } = require("./server/stripe-webhook-persistence");
+const { persistBooking, handleStripeWebhookRequest } = require("./server/stripe-webhook-persistence");
 // Isolate the route from optional calendar dependencies in this offline test.
 const calendarPath = require.resolve("./server/services/calendar-service");
 require.cache[calendarPath] = { loaded: true, exports: { CALENDAR_UNAVAILABLE: "offline" } };
@@ -154,6 +154,33 @@ async function test() {
   assert.equal(sent.length, 2, "one email for concurrent retry");
   assert.notEqual(sent[0].key, sent[1].key);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM booking_email_receipts").get().n, 2);
+  // An old completed event must never resurrect a cancelled booking.
+  sqlite.exec("UPDATE bookings SET bookingStatus = 'cancelled' WHERE id = 1");
+  sqlite.prepare("UPDATE booking_holds SET status = 'released' WHERE id = ?").run(session.metadata.hold_id);
+  const replay = { ...session, livemode: false };
+  const webhook = async object => {
+    const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+    await handleStripeWebhookRequest({
+      req: { body: Buffer.from("fixture"), headers: {} }, res, db, webhookSecret: "fixture",
+      testOnly: true, logger: { error() {} },
+      stripe: { webhooks: { constructEvent: () => ({
+        type: "checkout.session.completed", livemode: false, data: { object },
+      }) } },
+    });
+    return res;
+  };
+  const acknowledged = await webhook(replay);
+  assert.equal(acknowledged.code, 200);
+  assert.deepEqual(acknowledged.body, { received: true });
+  assert.equal(await persistBooking(db, session, { notify() { assert.fail("no cancelled receipt"); } }), false);
+  const mismatch = { ...replay, metadata: { ...session.metadata, checkOut: year + "-03-02" } };
+  assert.equal((await webhook(mismatch)).code, 500, "same payment with different dates remains a conflict");
+  retrievedSession = session;
+  const rejected = await post("bookings", request, 409);
+  assert.equal(rejected.transactionId, undefined);
+  assert.equal(sqlite.prepare("SELECT bookingStatus FROM bookings WHERE id=1").get().bookingStatus, "cancelled");
+  assert.equal(sqlite.prepare("SELECT status FROM booking_holds WHERE id=?").get(session.metadata.hold_id).status, "released");
+  assert.equal(sent.length, 2);
   sqlite.close();
   console.log("Stay pricing, mocked payment, replay and conflict checks passed");
 }
