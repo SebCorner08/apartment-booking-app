@@ -30,12 +30,16 @@ function registerPricingRoutes(app, {
     try {
       const rates = await loadRatesFromDB();
       if (rental_type === "monthly") {
-        const monthsInt = parseInt(months, 10);
+        const monthsInt = Number(months);
         if (!Number.isInteger(monthsInt) || monthsInt < 1 || monthsInt > 12) {
           return res.status(400).json({ error: "Invalid number of months" });
         }
+        const duration = pricingService.monthlyDuration(checkIn, monthsInt);
+        if (!duration && (checkIn !== undefined || monthsInt === 3)) {
+          return res.status(400).json({ error: "Valid monthly start date required" });
+        }
         return res.json(
-          calculateMonthlyPrice(monthsInt, rates.monthly_rate, rates),
+          calculateMonthlyPrice(monthsInt, rates.monthly_rate, rates, duration),
         );
       }
 
