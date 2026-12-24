@@ -1,3 +1,4 @@
+const { bookingEmail } = require("./booking-email");
 const { insertConfirmedBooking } = require("./confirmed-booking");
 const { run, get } = require("./db-promises");
 
@@ -108,7 +109,7 @@ async function persistManualCharge(db, session) {
   return false;
 }
 
-async function persistBooking(db, session) {
+async function persistBooking(db, session, confirmation = bookingEmail) {
   const metadata = session.metadata || {};
   const { checkIn, checkOut, hold_id: holdId } = metadata;
   if (!checkIn || !checkOut || session.payment_status !== "paid") return false;
@@ -136,6 +137,7 @@ async function persistBooking(db, session) {
     );
   }
 
+  await confirmation.notify(db, session, insert.lastID);
   return insert.changes > 0;
 }
 

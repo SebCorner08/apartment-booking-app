@@ -1,3 +1,4 @@
+const { bookingEmail } = require("../booking-email");
 const { CALENDAR_UNAVAILABLE } = require("../services/calendar-service");
 
 function registerStripeWebhookRoute(app, {
@@ -27,6 +28,7 @@ function registerStripeWebhookRoute(app, {
 }
 
 function registerPaymentRoutes(app, {
+  confirmation = bookingEmail,
   checkoutLimiter,
   mockPayments,
   mockSessions,
@@ -164,6 +166,7 @@ function registerPaymentRoutes(app, {
       }
 
       const metadata = {
+        ...(confirmation.enabled && !mockPayments ? { booking_email: "v1" } : {}),
         hold_id: holdId,
         checkIn: finalCheckIn,
         checkOut: finalCheckOut,
@@ -272,6 +275,13 @@ function registerPaymentRoutes(app, {
       });
       await bookingService.confirmHold(meta.hold_id, session.id);
       broadcastAdminUpdate();
+      // Email failure cannot invalidate a paid stay. Signed event replay
+      // independently retries delivery with the same provider key.
+      try {
+        await confirmation.notify(db, session, result.lastID);
+      } catch {
+        console.warn("Booking confirmation email pending", result.lastID);
+      }
       res.status(201).json({
         message: "Booking created successfully",
         bookingId: result.lastID,

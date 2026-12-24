@@ -1,5 +1,6 @@
 "use strict";
 const assert = require("node:assert/strict");
+const { createBookingEmail } = require("./server/booking-email");
 const { DatabaseSync } = require("node:sqlite");
 const { createPricingService } = require("./server/services/pricing-service");
 const { createBookingService } = require("./server/services/booking-service");
@@ -33,6 +34,22 @@ async function test() {
   const routes = {};
   const app = { get() {}, post(path, ...args) { routes[path] = args.at(-1); } };
   const session = { id: "cs_fixture", payment_status: "paid", currency: "usd" };
+  const config = {
+    BOOKING_EMAIL_ENABLED: "true", RESEND_API_KEY: "fixture",
+    BOOKING_EMAIL_FROM: "host@example.invalid",
+  };
+  const sent = [];
+  let failing = false;
+  async function fakeProvider(url, options) {
+    if (failing) throw new Error("private provider failure");
+    sent.push({ key: options.headers["Idempotency-Key"], body: JSON.parse(options.body) });
+    return { ok: true, async json() { return { id: "fake-acceptance" }; } };
+  }
+  const confirmation = createBookingEmail(config, fakeProvider);
+  Object.assign(session, {
+    created: Math.floor(Date.now() / 1000), livemode: true, mode: "payment",
+    customer_details: { email: "guest@example.invalid" },
+  });
   let retrievedSession = session;
   const sessions = {
     async create(payload) {
@@ -43,7 +60,7 @@ async function test() {
     async retrieve() { return retrievedSession; },
   };
   registerPricingRoutes(app, { pricingService, bookingService });
-  registerPaymentRoutes(app, { pricingService, bookingService, maxGuests: 4, maxAdvanceMonths: 36,
+  registerPaymentRoutes(app, { db, confirmation, pricingService, bookingService, maxGuests: 4, maxAdvanceMonths: 36,
     stripe: { checkout: { sessions } }, broadcastAdminUpdate() {} });
   async function post(path, body, expected = 200) {
     const res = { code: 200, status(code) { this.code = code; return this; }, json(data) { this.data = data; } };
@@ -93,21 +110,50 @@ async function test() {
     assert.equal(hold?.status, "active", reason + " must leave the original hold active");
   }
   retrievedSession = session;
-  const receipt = await post("bookings", request, 201);
+  assert.equal(sent.length, 0);
+  const receipt = await post("bookings", { ...request, email: "ignored@example.invalid" }, 201);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body.to, ["guest@example.invalid"]);
+  assert.match(sent[0].body.text, /USD 3487\.50/);
+  assert.ok(sent[0].body.text.includes(quote.checkOut));
+  assert.ok(!JSON.stringify(sent).includes(session.id));
+  assert.match(sent[0].key, /^booking\/[a-f0-9]{64}$/);
   assert.equal(receipt.amount, 3487.50);
   assert.equal(receipt.currency, "USD");
   assert.equal(receipt.transactionId, "booking-1");
-  assert.equal(await persistBooking(db, session), false);
+  assert.equal(await persistBooking(db, session, createBookingEmail(config, fakeProvider)), false);
   sqlite.exec("INSERT INTO bookings (id) VALUES (17)");
   assert.deepEqual(await post("bookings", request, 201), receipt);
   const late = { ...session, id: "cs_delayed", metadata: { ...session.metadata, hold_id: "expired" } };
-  await assert.rejects(persistBooking(db, late), { code: "BOOKING_CONFLICT" });
+  await assert.rejects(persistBooking(db, late, confirmation), { code: "BOOKING_CONFLICT" });
   const adjacent = { checkIn: quote.checkOut, checkOut: year + "-03-15", rentalType: "monthly" };
   const hold = await bookingService.createHold(adjacent);
   late.metadata = { ...late.metadata, ...adjacent };
-  await assert.rejects(persistBooking(db, late), { code: "BOOKING_CONFLICT" });
+  await assert.rejects(persistBooking(db, late, confirmation), { code: "BOOKING_CONFLICT" });
   await bookingService.releaseHold(hold);
-  assert.equal(await persistBooking(db, late), true);
+  assert.equal(sent.length, 1, "replay and conflicts cannot send again");
+  failing = true;
+  await assert.rejects(persistBooking(db, late, confirmation), /^Error: Confirmation email pending for booking 18$/);
+  retrievedSession = late;
+  const recovered = await post("bookings", { sessionId: late.id }, 201);
+  assert.equal(recovered.bookingId, 18, "email failure preserves a verified stay");
+  failing = false;
+  const disabled = createBookingEmail({}, fakeProvider);
+  await disabled.notify(db, late, 18);
+  for (const patch of [
+    { livemode: false }, { customer_details: null }, { payment_status: "unpaid" },
+    { metadata: { ...late.metadata, charge_id: "manual" } },
+    { metadata: { ...late.metadata, booking_email: undefined } },
+    { created: late.created - 86400 },
+  ]) await confirmation.notify(db, { ...late, ...patch }, 18);
+  assert.equal(sent.length, 1, "disabled, test, missing recipient, unpaid, manual and stale sends blocked");
+  await Promise.all([
+    persistBooking(db, late, confirmation),
+    post("bookings", { sessionId: late.id }, 201),
+  ]);
+  assert.equal(sent.length, 2, "one email for concurrent retry");
+  assert.notEqual(sent[0].key, sent[1].key);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM booking_email_receipts").get().n, 2);
   sqlite.close();
   console.log("Stay pricing, mocked payment, replay and conflict checks passed");
 }
