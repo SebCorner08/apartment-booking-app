@@ -591,3 +591,57 @@ test("hold creation leaves no transaction open and rejects overlaps atomically",
   await run(db, "BEGIN IMMEDIATE");
   await run(db, "ROLLBACK");
 });
+
+test("missing production feed blocks new reservations only", async () => {
+  const app = routes();
+  registerBookingRoutes(app, { missingRequiredFeed: true });
+  assert.deepEqual(Object.keys(app.handlers).sort(), ["GET /api/bookings", "POST /api/create-checkout-session"]);
+  for (const handler of Object.values(app.handlers)) {
+    const res = response();
+    await handler({}, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.headers["Cache-Control"], "no-store");
+    assert.equal(res.body.code, "CALENDAR_UNAVAILABLE");
+  }
+});
+
+test("display active holds only on direct availability, export direct confirmations only", async (t) => {
+  const { service, db } = await fixture(t, { airbnbIcalUrl: undefined });
+  const app = routes();
+  service.registerCalendarRoute(app);
+  registerBookingRoutes(app, { db, ensureFreshAirbnbCalendar: service.ensureFreshAirbnbCalendar });
+  await run(db, `INSERT INTO booking_holds (id, checkIn, checkOut, status, expires_at) VALUES
+    ('live','2027-04-01','2027-04-05','active',datetime('now','+10 minutes')),
+    ('old','2027-05-01','2027-05-05','active',datetime('now','-1 minute')),
+    ('released','2027-06-01','2027-06-05','released',datetime('now','+10 minutes'))`);
+  const availability = response();
+  await app.handlers["GET /api/bookings"]({}, availability);
+  await availability.done;
+  assert.deepEqual(availability.body.map((item) => item.from).sort(),
+    ["2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01"]);
+  const readFeed = async () => {
+    const res = response();
+    res.send = res.json;
+    await app.handlers["GET /api/calendar.ics"]({}, res);
+    await res.done;
+    return res;
+  };
+  const feed = await readFeed();
+  assert.equal(feed.statusCode, 200);
+  assert.equal(feed.headers["Cache-Control"], "no-store");
+  assert.match(feed.headers["Content-Type"], /^text\/calendar/);
+  assert.equal(feed.body.replaceAll("\r\n", "").includes("\n"), false);
+  assert.ok(feed.body.endsWith("END:VCALENDAR\r\n"));
+  assert.ok(feed.body.includes("X-WR-TIMEZONE:America/New_York\r\n"));
+  assert.equal(feed.body.match(/BEGIN:VEVENT/g).length, 1);
+  assert.ok(feed.body.includes("UID:booking-1@lakeside-serenity\r\n"));
+  assert.ok(feed.body.includes("DTSTART;VALUE=DATE:20270301\r\nDTEND;VALUE=DATE:20270304\r\n"));
+  await run(db, "UPDATE bookings SET checkOut = '2027-02-31' WHERE id = 1");
+  const invalid = await readFeed();
+  assert.equal(invalid.statusCode, 503);
+  assert.equal(invalid.body.error, CALENDAR_UNAVAILABLE);
+  await run(db, "UPDATE bookings SET bookingStatus = 'cancelled' WHERE id = 1");
+  const canceled = await readFeed();
+  assert.equal(canceled.statusCode, 200);
+  assert.doesNotMatch(canceled.body, /BEGIN:VEVENT/);
+});

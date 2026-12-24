@@ -178,6 +178,7 @@ const checkoutLimiter = rateLimit({
 });
 
 registerBookingRoutes(app, {
+  missingRequiredFeed: NODE_ENV === "production" && !AIRBNB_ICAL_URL?.trim(),
   db,
   ensureFreshAirbnbCalendar: calendarService.ensureFreshAirbnbCalendar,
 });
