@@ -20,13 +20,17 @@ test("opt-in backups restore committed WAL rows and rotate only their own snapsh
   assert.deepEqual(fs.readdirSync(dir), []);
   env.BOOKING_BACKUPS_ENABLED = "true";
   assert.throws(() => start("--once", { ...env, BOOKING_BACKUP_DIR: base }));
-  fs.chmodSync(dir, 0o755);
-  assert.throws(() => start("--once", env));
-  fs.chmodSync(dir, 0o700);
+  if (process.platform !== "win32") {
+    fs.chmodSync(dir, 0o755);
+    assert.throws(() => start("--once", env));
+    fs.chmodSync(dir, 0o700);
+  }
   const other = path.join(dir, "unrelated.sqlite");
   fs.writeFileSync(other, "keep");
   const file = start("--once", env);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== "win32") {
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
   const restored = new DatabaseSync(file, { readOnly: true });
   try {
     assert.equal(restored.prepare("SELECT bookingStatus FROM bookings WHERE id=1").get().bookingStatus, "confirmed");

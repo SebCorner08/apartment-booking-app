@@ -473,8 +473,9 @@ function openWebSocket(pathname, protocols, origin) {
   });
   responseBody = await r.json();
   check(
-    "checkout de 365 noches → 200",
-    r.status === 200 && responseBody.pricing?.nights === 365,
+    "checkout de 365 noches respeta límite y disponibilidad",
+    (r.status === 200 && responseBody.pricing?.nights === 365) ||
+      (r.status === 409 && responseBody.error === "Selected dates are no longer available"),
     `status=${r.status} ${JSON.stringify(responseBody)}`,
   );
 

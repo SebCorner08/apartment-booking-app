@@ -21,9 +21,12 @@ function snapshot(env) {
   const dir = fs.realpathSync(folder);
   const root = fs.realpathSync(path.resolve(__dirname, ".."));
   const stat = fs.statSync(dir);
+  const posixPermissions = process.platform !== "win32";
+  const ownershipMatches = !posixPermissions || typeof process.getuid !== "function" || stat.uid === process.getuid();
+  const permissionsMatch = !posixPermissions || !(stat.mode & 0o077);
   if (file !== path.resolve(source) || dir !== path.resolve(folder) ||
-      !fs.statSync(file).isFile() || !stat.isDirectory() || (stat.mode & 0o077) ||
-      stat.uid !== process.getuid() || dir === path.dirname(file) ||
+      !fs.statSync(file).isFile() || !stat.isDirectory() || !permissionsMatch ||
+      !ownershipMatches || dir === path.dirname(file) ||
       dir === root || dir.startsWith(root + path.sep))
     throw Error("Use a private dedicated directory outside the application");
   fs.accessSync(dir, fs.constants.W_OK | fs.constants.X_OK);
@@ -41,7 +44,7 @@ function snapshot(env) {
     fs.chmodSync(temp, 0o600);
     const copy = new DatabaseSync(temp, { readOnly: true });
     try { validate(copy); } finally { copy.close(); }
-    const fd = fs.openSync(temp, "r");
+    const fd = fs.openSync(temp, "r+");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(temp, ready);
   } finally {
