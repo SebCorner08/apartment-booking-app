@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const script = new vm.Script(fs.readFileSync("public/booking.js", "utf8"));
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
 
-function harness({ available = true } = {}) {
+function harness({ available = true, ranges = [], extra = {} } = {}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
@@ -33,7 +33,7 @@ function harness({ available = true } = {}) {
   const quote = { rental_type: "weekly", weeks: 2, nights: 14, weekly_rate: 1500,
     subtotal: 3000, cleaning_fee: 100, mecklenburg_sales_tax: 255.75,
     mecklenburg_occupancy_tax: 248, total: 3603.75,
-    tax_rates: { mecklenburg_sales: 8.25, mecklenburg_occupancy: 8 } };
+    tax_rates: { mecklenburg_sales: 8.25, mecklenburg_occupancy: 8 }, ...extra };
   const context = vm.createContext({
     document: { getElementById: element, querySelectorAll: () => buttons,
       addEventListener(type, cb) { if (type === "DOMContentLoaded") this.ready = cb; } },
@@ -45,7 +45,7 @@ function harness({ available = true } = {}) {
       const body = opts.body ? JSON.parse(opts.body) : null;
       requests.push({ url, body });
       if (url.endsWith("/weekly-rate")) return { ok: true, json: async () => ({ available, weekly_rate: available ? 1500 : 0 }) };
-      if (url.endsWith("/bookings")) return { ok: true, json: async () => [] };
+      if (url.endsWith("/bookings")) return { ok: true, json: async () => ranges };
       if (url.endsWith("/calculate-price")) {
         if (quoteWait) await quoteWait;
         if (networkError) throw new Error("Network unavailable");
@@ -67,6 +67,56 @@ function harness({ available = true } = {}) {
 }
 
 (async () => {
+  const boundary = harness({ ranges: [{ from: "2027-03-01", to: "2027-03-31" }] });
+  await flush();
+  const arrival = boundary.pickers["#checkin"];
+  const departure = boundary.pickers["#checkout"];
+  arrival.selectedDates = [new Date(2027, 1, 22)];
+  assert.equal(arrival.options.disable[0](new Date(2027, 2, 1)), true);
+  assert.equal(departure.options.disable[0](new Date(2027, 2, 1)), false);
+  assert.equal(departure.options.disable[0](new Date(2027, 2, 2)), true);
+  assert.equal(departure.options.disable[0](new Date(2027, 3, 2)), true);
+
+  for (const [checkIn, checkOut] of [
+    ["2027-01-31", "2027-02-28"], ["2028-01-31", "2028-02-29"],
+    ["2027-12-31", "2028-01-31"], ["2027-03-08", "2027-04-08"],
+  ]) {
+    const stay = harness({ extra: { checkIn, checkOut } });
+    await flush();
+    stay.element("monthly-start").value = checkIn;
+    stay.element("monthly-duration").value = "1";
+    stay.select("monthly");
+    await flush();
+    const submit = stay.element("booking-form").listeners.submit({ preventDefault() {} });
+    await flush();
+    assert.equal(stay.element("confirm-checkout").textContent, checkOut);
+    assert.equal(stay.element("confirm-meck-occupancy").textContent, "$248.00");
+    for (const r of stay.requests.filter(r => r.url.endsWith("/calculate-price"))) {
+      assert.equal(r.body.checkIn, checkIn);
+    }
+    stay.element("confirm-cancel").listeners.click();
+    await submit;
+  }
+
+  const success = fs.readFileSync("public/success.html", "utf8").split("<script>")[1].split("</script>")[0];
+  async function verify(search, ok, booking) {
+    let ready;
+    const message = {};
+    const context = {
+      document: { getElementById: () => message, addEventListener: (_, fn) => { ready = fn; } },
+      window: { location: { hostname: "example.test", search } }, URLSearchParams, AbortSignal,
+      fetch: async () => ({ ok, json: async () => booking }),
+    };
+    vm.runInNewContext(success, context);
+    await ready();
+    return message.textContent;
+  }
+  const record = { bookingId: 77, checkIn: "2027-01-05", checkOut: "2027-01-12" };
+  assert.doesNotMatch(await verify("", true, record), /confirmed/);
+  assert.doesNotMatch(await verify("?session_id=test", false, record), /confirmed/);
+  assert.doesNotMatch(await verify("?session_id=test", true, {}), /confirmed/);
+  assert.match(await verify("?session_id=test", true, record), /#77 confirmed/);
+
   const disabled = harness({ available: false });
   await flush();
   assert.equal(disabled.element("weekly-rental-btn").hidden, true);

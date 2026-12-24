@@ -1,15 +1,18 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Payment Successful</title>
+    <title>Reservation status</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <div class="container" style="text-align: center; padding-top: 100px">
-      <h1>Thank You!</h1>
-      <p id="message">Processing your booking, please wait...</p>
+      <h1>Reservation status</h1>
+      <p id="message" role="status">Processing your booking, please wait...</p>
+      <p><a href="/">Return home</a></p>
     </div>
 
     <script>
@@ -23,43 +26,28 @@
 
       document.addEventListener("DOMContentLoaded", async () => {
         const messageEl = document.getElementById("message");
-        const checkIn = localStorage.getItem("pending_booking_checkIn");
-        const checkOut = localStorage.getItem("pending_booking_checkOut");
-
-        // Obtenemos el ID de la sesión de Stripe desde la URL
-        const urlParams = new URLSearchParams(window.location.search);
-        const sessionId = urlParams.get("session_id");
-
-        if (checkIn && checkOut && sessionId) {
-          try {
-            const response = await fetch(`${API_URL}/api/bookings`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                checkIn,
-                checkOut,
-                sessionId,
-              }),
-            });
-            if (!response.ok) throw new Error("Failed to save booking.");
-
-            localStorage.removeItem("pending_booking_checkIn");
-            localStorage.removeItem("pending_booking_checkOut");
-            messageEl.textContent =
-              "Your booking is confirmed! Redirecting to the homepage...";
-          } catch (error) {
-            console.error("Error saving booking:", error);
-            messageEl.textContent =
-              "There was an issue confirming your booking. Please contact support.";
-          }
-        } else {
-          messageEl.textContent =
-            "Your payment was successful. Redirecting to the homepage...";
+        const sessionId = new URLSearchParams(window.location.search).get("session_id");
+        if (!sessionId) {
+          messageEl.textContent = "Missing payment reference. Open the original checkout link or contact your host before paying again.";
+          return;
         }
-
-        setTimeout(() => {
-          window.location.href = "/";
-        }, 5000);
+        try {
+          const response = await fetch(`${API_URL}/api/bookings`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId }),
+            signal: AbortSignal.timeout(20000),
+          });
+          if (!response.ok) throw new Error();
+          const booking = await response.json();
+          const isDate = day => /^\d{4}-\d{2}-\d{2}$/.test(day);
+          if (!Number.isSafeInteger(booking.bookingId) || booking.bookingId < 1 ||
+              !isDate(booking.checkIn) || !isDate(booking.checkOut) ||
+              booking.checkOut <= booking.checkIn) throw new Error();
+          messageEl.textContent = `Reservation #${booking.bookingId} confirmed. Arrival ${booking.checkIn}. Departure ${booking.checkOut}.`;
+        } catch {
+          messageEl.textContent = "We could not verify your reservation. Refresh this page or contact your host before paying again.";
+        }
       });
     </script>
   </body>

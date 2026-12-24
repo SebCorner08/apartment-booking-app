@@ -1209,3 +1209,19 @@ span.flatpickr-weekday {
 
 /* Render a successful quote; empty and rejected quotes remain hidden. */
 .price-display:not(:empty) { display: block; }
+
+/* Keep price details and both actions reachable on short phone screens. */
+.confirm-modal {
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 480px) {
+  .confirm-modal { padding: 16px; }
+  .confirm-modal-actions { flex-direction: column; }
+  .confirm-modal-row, .price-row { gap: 8px; flex-wrap: wrap; }
+  .booking-form-grid { grid-template-columns: minmax(0, 1fr); }
+  #booking-form input, #booking-form select { min-width: 0; font-size: 16px; }
+  .rental-type-btn { min-height: 44px; min-width: 0; flex: 1 1 100%; }
+}

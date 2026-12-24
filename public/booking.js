@@ -21,6 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let availabilityLoaded = false;
   let availabilityRequest = null;
   let paymentInProgress = false;
+  let submitting = false;
   const availabilityError = "Availability is temporarily unavailable. Please try again shortly.";
   let currentRentalType = "short_stay"; // short_stay, weekly, monthly
   let priceRequestSequence = 0;
@@ -135,6 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           rental_type: "monthly",
+          checkIn: startDate,
           months,
         }),
       });
@@ -171,9 +173,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 <span>Mecklenburg Sales Tax (${pricing.tax_rates.mecklenburg_sales.toFixed(2)}%):</span>
                 <span>$${pricing.mecklenburg_sales_tax.toFixed(2)}</span>
               </div>
-              <div class="price-row" style="color: #999; font-style: italic;">
+              <div class="price-row tax-row">
                 <span>Occupancy Tax:</span>
-                <span>$0.00 (not applicable)</span>
+                <span>$${pricing.mecklenburg_occupancy_tax.toFixed(2)}</span>
               </div>
               <div class="price-row total-row">
                 <span><strong>Total:</strong></span>
@@ -203,6 +205,7 @@ document.addEventListener("DOMContentLoaded", () => {
   today.setHours(0, 0, 0, 0);
 
   const commonOpts = {
+    minDate: today,
     dateFormat: "Y-m-d",
     disableMobile: true,
     disable: [isDateDisabled],
@@ -235,7 +238,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Si checkout actual es menor al nuevo mínimo, limpiarlo
         const currentCheckout = checkoutPicker.selectedDates[0];
-        if (currentCheckout && currentCheckout < minCheckout) {
+        if (currentCheckout && isCheckoutDisabled(currentCheckout)) {
           checkoutPicker.clear();
         }
       }
@@ -243,9 +246,20 @@ document.addEventListener("DOMContentLoaded", () => {
     },
   });
 
-  // Check-out: hoy es selectable si no está bloqueado
+  // Checkout is exclusive. It may coincide with the next arrival.
+  function isCheckoutDisabled(date) {
+    if (!availabilityLoaded) return true;
+    const start = checkinPicker.selectedDates[0];
+    const endDay = formatDateLocal(date);
+    if (!start) return bookedDateRanges.some(r => r.from < endDay && endDay < r.to);
+    const startDay = formatDateLocal(start);
+    return endDay <= startDay ||
+      bookedDateRanges.some(r => r.from < endDay && startDay < r.to);
+  }
+
   const checkoutPicker = flatpickr("#checkout", {
     ...commonOpts,
+    disable: [isCheckoutDisabled],
     onChange: function () {
       updatePriceDisplay();
     },
@@ -316,7 +330,7 @@ document.addEventListener("DOMContentLoaded", () => {
       } finally {
         clearTimeout(timeout);
         checkinPicker.set("disable", [isDateDisabled]);
-        checkoutPicker.set("disable", [isDateDisabled]);
+        checkoutPicker.set("disable", [isCheckoutDisabled]);
         if (monthlyStartInput) monthlyStartInput.disabled = currentRentalType !== "monthly" || !availabilityLoaded;
       }
     })().finally(() => { availabilityRequest = null; });
@@ -472,7 +486,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   bookingForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (paymentInProgress) return;
+    if (submitting) return;
+    submitting = true;
     bookingMessage.textContent = "";
     bookingMessage.className = "booking-message";
 
@@ -492,7 +507,8 @@ document.addEventListener("DOMContentLoaded", () => {
         // Calcular fechas de check-in y check-out para el calendario
         const start = new Date(`${startDate}T00:00:00`);
         const end = new Date(start);
-        end.setMonth(end.getMonth() + months);
+        end.setMonth(start.getMonth() + months + 1, 0);
+        end.setDate(Math.min(start.getDate(), end.getDate()));
         const checkIn = formatDateLocal(start);
         const checkOut = formatDateLocal(end);
         if (!isRangeAvailable(start, end)) {
@@ -509,6 +525,7 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             rental_type: "monthly",
+            checkIn: startDate,
             months,
           }),
         });
@@ -516,6 +533,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!priceResponse.ok) throw new Error("Failed to calculate price");
         const pricing = await priceResponse.json();
 
+        if (pricing.checkIn !== checkIn || pricing.checkOut !== checkOut) {
+          throw new Error("Monthly dates could not be verified. Please try again later.");
+        }
         document.getElementById("confirm-cleaning-row").hidden = true;
         // Mostrar confirmación adaptada para mensual
         document.getElementById("confirm-checkin").textContent = checkIn;
@@ -527,7 +547,7 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("confirm-meck-sales").textContent =
           `$${pricing.mecklenburg_sales_tax.toFixed(2)}`;
         document.getElementById("confirm-meck-occupancy").textContent =
-          `$0.00 (N/A)`;
+          `$${pricing.mecklenburg_occupancy_tax.toFixed(2)}`;
         document.getElementById("confirm-total").textContent =
           `$${pricing.total.toFixed(2)}`;
         confirmModal.classList.add("show");
@@ -580,9 +600,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const session = await sessionResponse.json();
-        localStorage.setItem("pending_booking_checkIn", checkIn);
-        localStorage.setItem("pending_booking_checkOut", checkOut);
-        localStorage.setItem("pending_session_id", session.id);
 
         if (session.url) {
           window.location.href = session.url;
@@ -676,9 +693,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const session = await sessionResponse.json();
 
-        localStorage.setItem("pending_booking_checkIn", checkIn);
-        localStorage.setItem("pending_booking_checkOut", checkOut);
-        localStorage.setItem("pending_session_id", session.id);
 
         if (session.url) {
           window.location.href = session.url;
@@ -691,6 +705,7 @@ document.addEventListener("DOMContentLoaded", () => {
       bookingMessage.textContent = `Error: ${error.message}. Please try again or contact us.`;
       bookingMessage.className = "booking-message error";
     } finally {
+      submitting = false;
       paymentInProgress = false;
     }
   });
