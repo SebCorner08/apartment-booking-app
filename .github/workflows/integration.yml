@@ -1,0 +1,36 @@
+name: Synthetic webhook, calendar and touch
+on:
+  push:
+    branches: ['test/issue-88-browser-checkout']
+    paths: [.github/workflows/integration.yml, qa/integration.cjs, qa/loopback.cjs]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa
+      - uses: actions/checkout@v4
+        with:
+          ref: 52e64eaea3e181dabf938d3d7c012b71354dc9d4
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - name: Install candidate and temporary browser tools
+        run: |
+          git -C candidate rev-parse HEAD
+          (cd candidate && npm ci)
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund playwright-core@1.57.0 flatpickr@4.6.13 swiper@11.2.10 aos@2.3.4
+          google-chrome --version
+      - name: Verify local calendar, webhook and mobile bookings
+        env:
+          NODE_PATH: ${{ github.workspace }}/candidate/node_modules:${{ runner.temp }}/tools/node_modules
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          node qa/integration.cjs

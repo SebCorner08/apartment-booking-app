@@ -2,6 +2,7 @@ name: Isolated guest checkout
 on:
   push:
     branches: ['test/issue-88-browser-checkout']
+    paths: [.github/workflows/guest.yml, qa/guest.cjs, qa/loopback.cjs, qa/sandbox.cjs]
 permissions:
   contents: read
 jobs:
