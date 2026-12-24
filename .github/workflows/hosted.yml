@@ -1,0 +1,206 @@
+name: Manual hosted Checkout sandbox
+on:
+  push:
+    branches: ['test/issue-88-browser-checkout']
+    paths:
+      - .github/workflows/hosted.yml
+      - qa/hosted.cjs
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa
+      - uses: actions/checkout@v4
+        with:
+          ref: 52e64eaea3e181dabf938d3d7c012b71354dc9d4
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - name: Install pinned candidate
+        run: |
+          git -C candidate rev-parse HEAD
+          node -e "require('node:sqlite').DatabaseSync || process.exit(1)"
+          (cd candidate && npm ci)
+      - name: Prepare a single test checkout
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          NODE_ENV: test
+          MOCK_PAYMENTS: 'false'
+          DOMAIN: http://127.0.0.1:3001
+          ALLOWED_ORIGINS: http://127.0.0.1:3001
+          PORT: '3001'
+          ADMIN_PASSWORD: isolated-fixture
+          JWT_SECRET: only-for-an-ephemeral-test-database
+        run: |
+          set +x
+          umask 077
+          sandbox_key="${STRIPE_TEST_SECRET_KEY:-}"
+          unset STRIPE_TEST_SECRET_KEY STRIPE_SECRET_KEY
+          trim_sandbox_key() {
+            # Pass the value only via stdin. Capture normalized text without logging it.
+            sandbox_key="$(printf '%s' "$sandbox_key" | python3 -I -c '
+          import sys, unicodedata
+          value = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+          def edge(c):
+              return c.isspace() or unicodedata.category(c) == "Cf"
+          start, end = 0, len(value)
+          while start < end and edge(value[start]): start += 1
+          while start < end and edge(value[end-1]): end -= 1
+          sys.stdout.buffer.write(value[start:end].encode("utf-8"))
+          ')"
+          }
+          trim_sandbox_key
+          if [[ "$sandbox_key" == STRIPE_TEST_SECRET_KEY=* ]]; then
+            sandbox_key="${sandbox_key#STRIPE_TEST_SECRET_KEY=}"
+            trim_sandbox_key
+          fi
+          case "$sandbox_key" in
+            \"*\") sandbox_key="${sandbox_key#\"}"; sandbox_key="${sandbox_key%\"}" ;;
+            \'*\') sandbox_key="${sandbox_key#\'}"; sandbox_key="${sandbox_key%\'}" ;;
+          esac
+          trim_sandbox_key
+          if [[ ! "$sandbox_key" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
+            case "$sandbox_key" in
+              '') echo 'Sandbox credential missing' ;;
+              STRIPE_TEST_SECRET_KEY|STRIPE_SECRET_KEY) echo 'Sandbox credential literal name' ;;
+              sk_live_*|rk_live_*|pk_live_*) echo 'Sandbox credential live' ;;
+              pk_*) echo 'Sandbox credential publishable' ;;
+              *\**|*...*|*…*|*•*) echo 'Sandbox credential masked or abbreviated' ;;
+              *\"*|*\'*|*“*|*”*|*‘*|*’*) echo 'Sandbox credential quoted incorrectly' ;;
+              *[[:space:]]*) echo 'Sandbox credential contains whitespace' ;;
+              sk_test_*|rk_test_*) echo 'Sandbox credential malformed test key' ;;
+              *sk_test_*|*rk_test_*) echo 'Sandbox credential embedded prefix' ;;
+              *) echo 'Sandbox credential unrecognized' ;;
+            esac
+            exit 1
+          fi
+          echo "Sandbox key prefix verified"
+          temp="$(mktemp -d /tmp/hosted-checkout.XXXXXXXX)"
+          export RESERVATIONS_DB_PATH="$temp/reservations.db"
+          export NODE_PATH="$PWD/candidate/node_modules"
+          test ! -e sealed.bin
+          STRIPE_SECRET_KEY="$sandbox_key" node -r ./qa/loopback.cjs candidate/server/index.js >"$temp/server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" || true; rm -rf "$temp"' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 "$DOMAIN/health"
+          test -f "$RESERVATIONS_DB_PATH"
+          curl -fsS -c "$temp/cookies" -H "Origin: $DOMAIN" --json '{"password":"isolated-fixture"}' "$DOMAIN/api/admin/login" >/dev/null
+          curl -fsS -b "$temp/cookies" -H "Origin: $DOMAIN" --json '{"weekly_rate":900,"monthly_rate":4000,"nightly_rate":150,"cleaning_fee":100,"minimum_nights":7,"mecklenburg_sales":8.25,"mecklenburg_occupancy":8}' "$DOMAIN/api/admin/tax-settings"
+          curl -fsS "$DOMAIN/api/weekly-rate" | node -e "const v=JSON.parse(require('node:fs').readFileSync(0)); require('node:assert')(v.available && v.weekly_rate===900); console.log('Weekly pricing persisted')"
+          STRIPE_TEST_SECRET_KEY="$sandbox_key" node qa/hosted.cjs prepare
+          unset sandbox_key
+          test -s sealed.bin
+          test ! -L sealed.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-checkout-${{ github.run_id }}
+          path: sealed.bin
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  confirm:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: qa
+      - uses: actions/checkout@v4
+        with:
+          ref: 52e64eaea3e181dabf938d3d7c012b71354dc9d4
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - name: Install pinned candidate
+        run: |
+          git -C candidate rev-parse HEAD
+          node -e "require('node:sqlite').DatabaseSync || process.exit(1)"
+          (cd candidate && npm ci)
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
+          google-chrome --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed-checkout-${{ github.run_id }}
+          path: .
+      - name: Restore and verify the manual test payment
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          NODE_ENV: test
+          MOCK_PAYMENTS: 'false'
+          DOMAIN: http://127.0.0.1:3001
+          ALLOWED_ORIGINS: http://127.0.0.1:3001
+          PORT: '3001'
+          ADMIN_PASSWORD: isolated-fixture
+          JWT_SECRET: only-for-an-ephemeral-test-database
+        run: |
+          set +x
+          umask 077
+          sandbox_key="${STRIPE_TEST_SECRET_KEY:-}"
+          unset STRIPE_TEST_SECRET_KEY STRIPE_SECRET_KEY
+          trim_sandbox_key() {
+            # Pass the value only via stdin. Capture normalized text without logging it.
+            sandbox_key="$(printf '%s' "$sandbox_key" | python3 -I -c '
+          import sys, unicodedata
+          value = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+          def edge(c):
+              return c.isspace() or unicodedata.category(c) == "Cf"
+          start, end = 0, len(value)
+          while start < end and edge(value[start]): start += 1
+          while start < end and edge(value[end-1]): end -= 1
+          sys.stdout.buffer.write(value[start:end].encode("utf-8"))
+          ')"
+          }
+          trim_sandbox_key
+          if [[ "$sandbox_key" == STRIPE_TEST_SECRET_KEY=* ]]; then
+            sandbox_key="${sandbox_key#STRIPE_TEST_SECRET_KEY=}"
+            trim_sandbox_key
+          fi
+          case "$sandbox_key" in
+            \"*\") sandbox_key="${sandbox_key#\"}"; sandbox_key="${sandbox_key%\"}" ;;
+            \'*\') sandbox_key="${sandbox_key#\'}"; sandbox_key="${sandbox_key%\'}" ;;
+          esac
+          trim_sandbox_key
+          if [[ ! "$sandbox_key" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
+            case "$sandbox_key" in
+              '') echo 'Sandbox credential missing' ;;
+              STRIPE_TEST_SECRET_KEY|STRIPE_SECRET_KEY) echo 'Sandbox credential literal name' ;;
+              sk_live_*|rk_live_*|pk_live_*) echo 'Sandbox credential live' ;;
+              pk_*) echo 'Sandbox credential publishable' ;;
+              *\**|*...*|*…*|*•*) echo 'Sandbox credential masked or abbreviated' ;;
+              *\"*|*\'*|*“*|*”*|*‘*|*’*) echo 'Sandbox credential quoted incorrectly' ;;
+              *[[:space:]]*) echo 'Sandbox credential contains whitespace' ;;
+              sk_test_*|rk_test_*) echo 'Sandbox credential malformed test key' ;;
+              *sk_test_*|*rk_test_*) echo 'Sandbox credential embedded prefix' ;;
+              *) echo 'Sandbox credential unrecognized' ;;
+            esac
+            exit 1
+          fi
+          echo "Sandbox key prefix verified"
+          temp="$(mktemp -d /tmp/hosted-checkout.XXXXXXXX)"
+          export RESERVATIONS_DB_PATH="$temp/reservations.db"
+          export NODE_PATH="$PWD/candidate/node_modules:$RUNNER_TEMP/tools/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          test -s sealed.bin
+          test ! -L sealed.bin
+          STRIPE_TEST_SECRET_KEY="$sandbox_key" node qa/hosted.cjs restore
+          test -s "$RESERVATIONS_DB_PATH"
+          STRIPE_SECRET_KEY="$sandbox_key" node -r ./qa/loopback.cjs candidate/server/index.js >"$temp/server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" || true; rm -rf "$temp"' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 "$DOMAIN/health"
+          test -f "$RESERVATIONS_DB_PATH"
+          curl -fsS "$DOMAIN/api/weekly-rate" | node -e "const v=JSON.parse(require('node:fs').readFileSync(0)); require('node:assert')(v.available && v.weekly_rate===900); console.log('Weekly pricing persisted')"
+          STRIPE_TEST_SECRET_KEY="$sandbox_key" node qa/hosted.cjs confirm
+          unset sandbox_key
