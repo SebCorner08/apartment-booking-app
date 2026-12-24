@@ -66,14 +66,16 @@ function registerPaymentRoutes(app, {
     let finalCheckOut = checkOut;
     let nights = null;
     let monthsInt = null;
+    let duration = null;
     let weeks = null;
 
     if (rental_type === "monthly") {
-      monthsInt = parseInt(months, 10);
+      monthsInt = Number(months);
       if (!Number.isInteger(monthsInt) || monthsInt < 1 || monthsInt > 12) {
         return res.status(400).json({ error: "Invalid number of months" });
       }
-      if (!bookingService.isDateString(checkIn) || checkIn < todayStr) {
+      duration = pricingService.monthlyDuration(checkIn, monthsInt);
+      if (!duration || checkIn < todayStr) {
         return res.status(400).json({ error: "Missing or invalid start date" });
       }
       if (checkIn > maxAdvanceStr) {
@@ -81,9 +83,7 @@ function registerPaymentRoutes(app, {
           error: `Bookings can only be made up to ${maxAdvanceMonths} months in advance`,
         });
       }
-      const end = new Date(`${checkIn}T00:00:00Z`);
-      end.setUTCMonth(end.getUTCMonth() + monthsInt);
-      finalCheckOut = end.toISOString().split("T")[0];
+      finalCheckOut = duration.checkOut;
     } else {
       nights = bookingService.nightsBetween(checkIn, checkOut);
       if (!nights) {
@@ -129,7 +129,7 @@ function registerPaymentRoutes(app, {
       }
       const pricing =
         rental_type === "monthly"
-          ? pricingService.calculateMonthlyPrice(monthsInt, rates.monthly_rate, rates)
+          ? pricingService.calculateMonthlyPrice(monthsInt, rates.monthly_rate, rates, duration)
           : rental_type === "weekly"
           ? pricingService.calculateWeeklyPrice(weeks, rates.weekly_rate, rates.cleaning_fee, rates)
           : pricingService.calculateTotalPrice(
@@ -191,7 +191,7 @@ function registerPaymentRoutes(app, {
       if (mockPayments) {
         const mockId = `mock_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         await bookingService.linkHoldSession(holdId, mockId);
-        mockSessions.set(mockId, { payment_status: "paid", metadata });
+        mockSessions.set(mockId, { payment_status: "paid", amount_total: Math.round(pricing.total * 100), currency: "usd", metadata });
         return res.json({
           id: mockId,
           url: `${domain}/success.html?session_id=${mockId}`,
@@ -241,7 +241,7 @@ function registerPaymentRoutes(app, {
 
   app.post("/api/bookings", async (req, res) => {
     const { sessionId } = req.body;
-    if (!sessionId) return res.status(400).json({ error: "Missing required fields" });
+    if (typeof sessionId !== "string" || !sessionId) return res.status(400).json({ error: "Missing required fields" });
 
     try {
       let session;
@@ -253,7 +253,9 @@ function registerPaymentRoutes(app, {
         session = await stripe.checkout.sessions.retrieve(sessionId);
       }
 
-      if (session.payment_status !== "paid") {
+      if (session.id !== sessionId || session.payment_status !== "paid" ||
+          !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0 ||
+          session.currency !== "usd") {
         return res.status(400).json({ error: "Payment not confirmed" });
       }
 
@@ -266,19 +268,24 @@ function registerPaymentRoutes(app, {
       const rentalType = meta.rental_type || "short_stay";
       const guests = parseInt(meta.guests, 10) || 2;
       const result = await bookingService.recordConfirmedBooking({
-        checkIn, checkOut, sessionId: session.id, rentalType, guests,
+        checkIn, checkOut, sessionId: session.id, rentalType, guests, holdId: meta.hold_id,
       });
       await bookingService.confirmHold(meta.hold_id, session.id);
       broadcastAdminUpdate();
       res.status(201).json({
         message: "Booking created successfully",
         bookingId: result.lastID,
+        transactionId: "booking-" + result.lastID,
+        amount: session.amount_total / 100,
+        currency: session.currency.toUpperCase(),
         checkIn,
         checkOut,
       });
     } catch (error) {
       console.error("Booking creation error:", error);
-      res.status(500).json({ error: error.message });
+      res.status(error.code === "BOOKING_CONFLICT" ? 409 : 500).json({
+        error: "Unable to verify this booking. Contact the host before paying again.",
+      });
     }
   });
 }
