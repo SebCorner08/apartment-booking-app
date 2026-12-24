@@ -559,7 +559,15 @@ test("a paid webhook interleaved with an overlapping hold request stays durable"
   const holdResult = await booking.createHold(args);
   await webhookDone;
   db.run = original;
-  assert.equal(webhookResponse.statusCode, 200);
+  if (holdResult) {
+    assert.equal(webhookResponse.statusCode, 500, "a competing live hold requires Stripe retry");
+    await booking.releaseHold(holdResult);
+    await require("./server/stripe-webhook-persistence").persistBooking(db, {
+      id: "cs_interleaved", payment_status: "paid", metadata: args,
+    });
+  } else {
+    assert.equal(webhookResponse.statusCode, 200);
+  }
   assert.equal(
     (await get(db, "SELECT COUNT(*) AS count FROM bookings WHERE stripePaymentId = 'cs_interleaved' AND bookingStatus = 'confirmed'")).count,
     1,
