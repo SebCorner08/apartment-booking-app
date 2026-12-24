@@ -103,6 +103,7 @@ function addDays(days) {
       stripe: { checkout: { sessions: {
         async create(payload) {
           const session = { id: `cs_weekly_${stripeCalls.length + 1}`,
+            currency: "usd", amount_total: payload.line_items[0].price_data.unit_amount,
             url: "https://checkout.example.test/weekly", payment_status: "paid", metadata: payload.metadata };
           stripeCalls.push(payload);
           stripeSessions.set(session.id, session);
@@ -177,7 +178,7 @@ function addDays(days) {
     assert.strictEqual((await request("/api/calculate-price", { ...oneWeek, rental_type: "short_stay" })).status, 400);
     const monthly = await request("/api/calculate-price", { rental_type: "monthly", months: 2 });
     assert.strictEqual(monthly.body.subtotal, 8200);
-    assert.strictEqual(monthly.body.mecklenburg_occupancy_tax, 0);
+    assert.strictEqual(monthly.body.mecklenburg_occupancy_tax, 656);
 
     // The integrated weekly path must retain #80's synchronization gate:
     // neither a failed refresh nor newly imported overlapping dates may create
@@ -229,6 +230,11 @@ function addDays(days) {
     assert.strictEqual(broadcasts, 1);
     assert.strictEqual((await request("/api/bookings", { sessionId: session.id })).status, 201,
       "browser confirmation after a webhook remains idempotent");
+    const receipt = await request("/api/bookings", { sessionId: session.id, amount: 1 });
+    assert.strictEqual(receipt.body.amount, 3632.81);
+    assert.strictEqual(receipt.body.currency, "USD");
+    assert.strictEqual(receipt.body.transactionId, "booking-" + (await get(db,
+      "SELECT id FROM bookings WHERE stripePaymentId = ?", [session.id])).id);
     const booking = await get(db, "SELECT rental_type, guests FROM bookings WHERE stripePaymentId = ?", [session.id]);
     assert.deepStrictEqual(booking, { rental_type: "weekly", guests: 3 });
     assert.strictEqual((await get(db, "SELECT COUNT(*) AS count FROM bookings WHERE stripePaymentId = ?", [session.id])).count, 1);
