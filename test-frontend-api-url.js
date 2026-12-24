@@ -1,91 +1,28 @@
-// Focused regression verification for Issue #17
-// Usage: node test-frontend-api-url.js
-const fs = require("fs");
-const path = require("path");
-const vm = require("vm");
-
-const EXPECTED_PROD = "https://escapelakenorman-api-l2da.onrender.com";
-
-const files = [
-  "public/booking.js",
-  "public/login.html",
-  "public/admin.html",
-  "public/success.html",
-  "public/tax-settings.html",
-];
-
-const firstPartyAdminFiles = new Set([
-  "public/login.html",
-  "public/admin.html",
-  "public/tax-settings.html",
-]);
-
-let failed = 0;
-
-for (const rel of files) {
-  const abs = path.join(__dirname, rel);
-  const content = fs.readFileSync(abs, "utf8");
-
-  const prodMatch = content.match(
-    /const\s+PROD_API_URL\s*=\s*(["'`])([^"'`]+)\1/,
-  );
-  const currentProdUrl = prodMatch ? prodMatch[2] : null;
-  const apiExprMatch = content.match(/const\s+API_URL\s*=\s*([\s\S]*?);/);
-  const apiExpr = apiExprMatch ? apiExprMatch[1].trim() : null;
-  const renderUrls = [
-    ...content.matchAll(/https:\/\/[a-z0-9-]+\.onrender\.com/g),
-  ].map((m) => m[0]);
-  const usesFirstPartyAdminApi = firstPartyAdminFiles.has(rel);
-  const hasExpected = usesFirstPartyAdminApi
-    ? currentProdUrl === null
-    : currentProdUrl === EXPECTED_PROD;
-  const hasUnexpectedRenderUrl = renderUrls.some(
-    (url) => url !== EXPECTED_PROD,
-  );
-  let keepsLocalhost = false;
-
-  if (apiExpr && (usesFirstPartyAdminApi || currentProdUrl)) {
-    const resolveApiUrl = (hostname) =>
-      vm.runInNewContext(
-        `(() => {
-          ${currentProdUrl ? `const PROD_API_URL = ${JSON.stringify(currentProdUrl)};` : ""}
-          const window = { location: { hostname: ${JSON.stringify(hostname)} } };
-          const IS_LOCAL = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-          return (${apiExpr});
-        })()`,
-      );
-
-    keepsLocalhost =
-      resolveApiUrl("localhost") === "http://localhost:3001" &&
-      resolveApiUrl("127.0.0.1") === "http://127.0.0.1:3001" &&
-      resolveApiUrl("example.com") ===
-        (usesFirstPartyAdminApi ? "" : EXPECTED_PROD);
-  }
-
-  if (!hasExpected || hasUnexpectedRenderUrl || !keepsLocalhost) {
-    failed += 1;
-    console.log(`❌ ${rel}`);
-    if (!hasExpected) {
-      console.log(
-        usesFirstPartyAdminApi
-          ? "   - Admin HTTP must use the first-party production origin"
-          : `   - Missing expected URL: ${EXPECTED_PROD}`,
-      );
+// Run the actual routing expressions without a network connection.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+for (const file of ["booking.js", "success.html", "login.html", "admin.html", "tax-settings.html"]) {
+  const source = fs.readFileSync("public/" + file, "utf8");
+  const definitions = source.match(/const (?:PROD_WS_URL|IS_LOCAL|API_URL|WS_API_URL) = [^;]+;/g);
+  assert.ok(definitions, file);
+  for (const hostname of ["localhost", "127.0.0.1", "preview.onrender.com", "www.escapelakenorman.com", "escapelakenorman.com"]) {
+    const origin = "https://" + hostname;
+    const local = ["localhost", "127.0.0.1"].includes(hostname);
+    const result = vm.runInNewContext(definitions.join("\n") +
+      "\n({api: API_URL, socket: typeof WS_API_URL === 'string' && WS_API_URL})",
+      { window: { location: { hostname, origin } } });
+    assert.equal(result.api, local ? "http://" + hostname + ":3001" : "", file);
+    if (file === "admin.html") {
+      assert.equal(result.socket, local ? result.api : hostname.endsWith(".onrender.com")
+        ? origin : "https://escapelakenorman-api-l2da.onrender.com");
     }
-    if (hasUnexpectedRenderUrl)
-      console.log(
-        `   - Unexpected Render URL(s): ${renderUrls.filter((url) => url !== EXPECTED_PROD).join(", ")}`,
-      );
-    if (!keepsLocalhost)
-      console.log("   - Localhost/development fallback check failed");
-  } else {
-    console.log(`✅ ${rel}`);
   }
 }
-
-if (failed > 0) {
-  console.log(`\nFAILED: ${failed} file(s) did not pass URL verification.`);
-  process.exit(1);
-}
-
-console.log("\nAll active frontend API URL checks passed.");
+const cancel = fs.readFileSync("public/cancel.html", "utf8");
+assert.doesNotMatch(cancel, /booking has been canceled|setTimeout/i);
+assert.match(cancel, /on hold/);
+const home = fs.readFileSync("public/index.html", "utf8");
+const listing = JSON.parse(home.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/)[1]);
+assert.equal(listing.priceRange, undefined);
+console.log("Guest and admin routing, checkout exit and listing metadata passed");

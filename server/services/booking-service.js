@@ -6,18 +6,19 @@ function createBookingService({ db, holdMinutes }) {
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
   function nightsBetween(checkIn, checkOut) {
-    if (!DATE_RE.test(checkIn || "") || !DATE_RE.test(checkOut || "")) {
+    if (!isDateString(checkIn) || !isDateString(checkOut)) {
       return null;
     }
     const start = new Date(`${checkIn}T00:00:00Z`);
     const end = new Date(`${checkOut}T00:00:00Z`);
-    if (isNaN(start) || isNaN(end)) return null;
     const nights = Math.round((end - start) / 86400000);
     return nights > 0 ? nights : null;
   }
 
   function isDateString(value) {
-    return DATE_RE.test(value || "");
+    if (typeof value !== "string" || !DATE_RE.test(value)) return false;
+    const date = new Date(value + "T00:00:00Z");
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
   }
 
   function checkAvailability(checkIn, checkOut) {

@@ -2,6 +2,7 @@ const { bookingEmail } = require("../booking-email");
 const { CALENDAR_UNAVAILABLE } = require("../services/calendar-service");
 
 function registerStripeWebhookRoute(app, {
+  testOnly = false,
   express,
   stripe,
   db,
@@ -16,6 +17,7 @@ function registerStripeWebhookRoute(app, {
         handleStripeWebhookRequest,
       } = require("../stripe-webhook-persistence");
       return handleStripeWebhookRequest({
+        testOnly,
         req,
         res,
         stripe,
@@ -28,6 +30,7 @@ function registerStripeWebhookRoute(app, {
 }
 
 function registerPaymentRoutes(app, {
+  testOnly = false,
   confirmation = bookingEmail,
   checkoutLimiter,
   mockPayments,
@@ -219,12 +222,13 @@ function registerPaymentRoutes(app, {
           },
         ],
         mode: "payment",
-        expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+        expires_at: Math.floor(Date.now() / 1000) + 32 * 60,
         success_url: `${domain}/success.html?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${domain}/cancel.html`,
         metadata,
       });
 
+      if (testOnly && session.livemode !== false) throw new Error("Expected sandbox checkout");
       await bookingService.linkHoldSession(holdId, session.id);
       res.json({ id: session.id, url: session.url, pricing });
     } catch (error) {
@@ -235,7 +239,7 @@ function registerPaymentRoutes(app, {
           console.error("Failed to release checkout hold; retained until expiry.");
         }
       }
-      // The 35-minute hold outlives the session's fixed 30-minute expiry. A
+      // The 35-minute hold outlives the session's fixed 32-minute expiry. A
       // successful/expired Stripe webhook can still reconcile it by metadata.
       console.error("Checkout could not complete:", error.code || "CHECKOUT_FAILED");
       res.status(503).json({ error: "Checkout could not be completed. Please try again shortly." });
@@ -253,10 +257,12 @@ function registerPaymentRoutes(app, {
         if (!mock) return res.status(400).json({ error: "Mock session not found" });
         session = { id: sessionId, ...mock };
       } else {
+        if (!stripe) return res.status(503).json({ error: "Payments unavailable" });
         session = await stripe.checkout.sessions.retrieve(sessionId);
       }
 
-      if (session.id !== sessionId || session.payment_status !== "paid" ||
+      if ((testOnly && session.livemode !== false) ||
+          session.id !== sessionId || session.payment_status !== "paid" ||
           !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0 ||
           session.currency !== "usd") {
         return res.status(400).json({ error: "Payment not confirmed" });
@@ -301,3 +307,4 @@ function registerPaymentRoutes(app, {
 }
 
 module.exports = { registerStripeWebhookRoute, registerPaymentRoutes };
+

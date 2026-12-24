@@ -17,13 +17,11 @@
 
     <script src="measurement.js"></script>
     <script>
-      // El frontend (Netlify) y el backend viven en dominios distintos.
-      const PROD_API_URL = "https://escapelakenorman-api-l2da.onrender.com";
       const API_URL = ["localhost", "127.0.0.1"].includes(
         window.location.hostname,
       )
         ? `http://${window.location.hostname}:3001`
-        : PROD_API_URL;
+        : "";
 
       document.addEventListener("DOMContentLoaded", async () => {
         const messageEl = document.getElementById("message");
@@ -33,6 +31,10 @@
             const key = window.history?.state?.checkoutKey;
             if (/^checkout-[a-f0-9-]{36}$/.test(key)) sessionId = sessionStorage.getItem(key);
           } catch { /* no tab storage */ }
+        }
+        if (!sessionId && new URLSearchParams(window.location.search).has("charge_id")) {
+          messageEl.textContent = "You returned from a separate payment. Check your receipt or contact the host before paying again. This page cannot confirm a reservation for that payment.";
+          return;
         }
         if (!sessionId) {
           messageEl.textContent = "Missing payment reference. Open the original checkout link or contact your host before paying again.";

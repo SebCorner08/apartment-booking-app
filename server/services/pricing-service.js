@@ -25,22 +25,23 @@ function createPricingService(db) {
     // One continuous reservation for the same renter. NC G.S. 105-164.4F(e)(2)
     // and 153A-155(c) apply the same 90-day threshold to both taxes.
     if (stayNights >= 90) taxRates = { mecklenburg_sales: 0, mecklenburg_occupancy: 0 };
-    const subtotal = nights * pricePerNight;
-    const taxableBase = subtotal + cleaningFee;
-    const salesTax = (taxableBase * taxRates.mecklenburg_sales) / 100;
-    const occupancyTax = (taxableBase * taxRates.mecklenburg_occupancy) / 100;
-    const totalTax = salesTax + occupancyTax;
-    const total = taxableBase + totalTax;
+    // Sum the displayed line items in cents so the breakdown and Checkout agree.
+    const subtotalCents = Math.round(nights * pricePerNight * 100);
+    const cleaningCents = Math.round(cleaningFee * 100);
+    const taxableCents = subtotalCents + cleaningCents;
+    const salesCents = Math.round(taxableCents * taxRates.mecklenburg_sales / 100);
+    const occupancyCents = Math.round(taxableCents * taxRates.mecklenburg_occupancy / 100);
+    const taxCents = salesCents + occupancyCents;
     return {
       rental_type: "short_stay",
       nights,
       nightly_rate: pricePerNight,
-      subtotal: Math.round(subtotal * 100) / 100,
-      cleaning_fee: Math.round(cleaningFee * 100) / 100,
-      mecklenburg_sales_tax: Math.round(salesTax * 100) / 100,
-      mecklenburg_occupancy_tax: Math.round(occupancyTax * 100) / 100,
-      total_tax: Math.round(totalTax * 100) / 100,
-      total: Math.round(total * 100) / 100,
+      subtotal: subtotalCents / 100,
+      cleaning_fee: cleaningCents / 100,
+      mecklenburg_sales_tax: salesCents / 100,
+      mecklenburg_occupancy_tax: occupancyCents / 100,
+      total_tax: taxCents / 100,
+      total: (taxableCents + taxCents) / 100,
       tax_rates: {
         mecklenburg_sales: taxRates.mecklenburg_sales,
         mecklenburg_occupancy: taxRates.mecklenburg_occupancy,

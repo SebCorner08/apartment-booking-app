@@ -86,6 +86,27 @@ assert.doesNotMatch(JSON.stringify(paid.window.history.state), /private/);
 const csp = fs.readFileSync("netlify.toml","utf8");
 assert.match(csp, /script-src [^;]*https:\/\/www\.google\.com /);
 assert.match(csp, /connect-src [^;]*https:\/\/ad\.doubleclick\.net /);
+// Render serves the same static pages. Its Helmet policy must permit the
+// reviewed ad destinations and review widget without requiring a deployed site.
+const renderServer = fs.readFileSync("server/index.js", "utf8");
+const policy = renderServer.split("contentSecurityPolicy:")[1].split("}),")[0];
+for (const [key, origins] of Object.entries({
+  scriptSrc: [
+    "www.google.com", "www.googletagmanager.com", "www.googleadservices.com",
+    "connect.facebook.net", "elfsightcdn.com", "universe-static.elfsightcdn.com",
+  ],
+  frameSrc: ["www.googletagmanager.com", "td.doubleclick.net"],
+  connectSrc: [
+    "ad.doubleclick.net", "www.facebook.com", "connect.facebook.net", "www.google.com",
+    "www.googleadservices.com", "googleads.g.doubleclick.net", "www.googletagmanager.com",
+    "pagead2.googlesyndication.com",
+  ],
+})) {
+  const directive = policy.split(key + ":")[1].split(/\n +\],/)[0];
+  for (const host of origins) {
+    assert.ok(directive.includes('"https://' + host + '"'), "Render " + key + " missing " + host);
+  }
+}
 (async () => {
   const success = fs.readFileSync("public/success.html","utf8").split("<script>")[1].split("</script>")[0];
   const message = {};

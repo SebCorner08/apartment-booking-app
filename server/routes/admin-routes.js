@@ -288,20 +288,26 @@ function registerAdminRoutes(app, {
 
   app.post("/api/admin/bookings/:id/cancel", checkAdminAuth, (req, res) => {
     db.run(
-      `UPDATE bookings SET bookingStatus = 'cancelled' WHERE id = ?`,
+      `UPDATE bookings SET bookingStatus = 'cancelled' WHERE id = ? AND bookingStatus = 'confirmed'`,
       [req.params.id],
       function (err) {
         if (err) return res.status(500).json({ error: err.message });
         broadcastAdminUpdate();
-        res.json({ message: "Booking cancelled", changes: this.changes });
+        res.json({
+          message: this.changes ? "Booking cancelled. No refund was issued." : "No active booking changed.",
+          changes: this.changes, refundIssued: false,
+        });
       },
     );
   });
 
   app.delete("/api/admin/bookings/:id", checkAdminAuth, (req, res) => {
-    db.run(`DELETE FROM bookings WHERE id = ?`, [req.params.id], function (err) {
+    db.run(`DELETE FROM bookings WHERE id = ? AND stripePaymentId IS NULL`, [req.params.id], function (err) {
       if (err) return res.status(500).json({ error: err.message });
       broadcastAdminUpdate();
+      if (!this.changes) return res.status(409).json({
+        error: "No booking deleted. Payment-linked records must be retained.",
+      });
       res.json({ message: "Booking deleted", changes: this.changes });
     });
   });
@@ -606,3 +612,4 @@ function registerAdminRoutes(app, {
 }
 
 module.exports = { registerAdminRoutes };
+

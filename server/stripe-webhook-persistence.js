@@ -191,6 +191,7 @@ async function processStripeEvent({ event, db, broadcastAdminUpdate = () => {} }
 }
 
 async function handleStripeWebhookRequest({
+  testOnly = false,
   req,
   res,
   stripe,
@@ -223,6 +224,10 @@ async function handleStripeWebhookRequest({
     return res.status(400).send(`Webhook Error: ${err.message}`);
   }
 
+  if (testOnly && (event.livemode !== false || event.data?.object?.livemode !== false)) {
+    return res.status(400).json({ error: "Expected sandbox event" });
+  }
+
   try {
     await processStripeEvent({ event, db, broadcastAdminUpdate });
   } catch (err) {
@@ -242,3 +247,4 @@ module.exports = {
   persistBooking,
   releaseFailedOrExpiredHold,
 };
+

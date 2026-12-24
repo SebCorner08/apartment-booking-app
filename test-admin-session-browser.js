@@ -5,7 +5,9 @@ const login = fs.readFileSync("public/login.html", "utf8");
 const admin = fs.readFileSync("public/admin.html", "utf8");
 const taxSettings = fs.readFileSync("public/tax-settings.html", "utf8");
 const netlify = fs.readFileSync("netlify.toml", "utf8");
-const server = fs.readFileSync("server/index.js", "utf8");
+const entry = fs.readFileSync("server/index.js", "utf8");
+assert(entry.includes("websocket.attachToServer(server)"));
+const server = fs.readFileSync("server/services/admin-websocket.js", "utf8");
 
 const renderOrigin = "https://escapelakenorman-api-l2da.onrender.com";
 const firstPartyApiPattern =
@@ -71,7 +73,8 @@ assert(
   "admin must keep the direct Render origin only for WebSocket transport",
 );
 assert(
-  admin.includes("const WS_API_URL = IS_LOCAL ? API_URL : PROD_WS_URL;"),
+  admin.includes("const WS_API_URL = IS_LOCAL ? API_URL") &&
+    admin.includes("? window.location.origin : PROD_WS_URL;"),
   "admin must route WebSocket transport independently from first-party HTTP",
 );
 const websocketFunctionStart = admin.indexOf(
@@ -104,7 +107,7 @@ assert(
 assert(
   server.includes("new WebSocket.Server({") &&
     server.includes("noServer: true") &&
-    server.includes("consumeAdminWebSocketTicket(ticket, origin)"),
+    server.includes("consumeTicket(ticket, origin)"),
   "server must authorize WebSocket upgrades before accepting clients",
 );
 assert(
