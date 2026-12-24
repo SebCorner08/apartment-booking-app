@@ -15,7 +15,7 @@ jobs:
           sparse-checkout: qa
       - uses: actions/checkout@v4
         with:
-          ref: 952236c7dc00ae919e22ea966e7bcbaa073fee15
+          ref: 52e64eaea3e181dabf938d3d7c012b71354dc9d4
           path: candidate
           persist-credentials: false
       - uses: actions/setup-node@v4
