@@ -18,7 +18,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Estado de fechas bloqueadas (rangos completos)
   let bookedDateRanges = [];
-  let currentRentalType = "short_stay"; // "short_stay" o "monthly"
+  let availabilityLoaded = false;
+  let availabilityRequest = null;
+  let paymentInProgress = false;
+  let submitting = false;
+  const availabilityError = "Availability is temporarily unavailable. Please try again shortly.";
+  let currentRentalType = "short_stay"; // short_stay, weekly, monthly
   let priceRequestSequence = 0;
 
   /**
@@ -26,6 +31,7 @@ document.addEventListener("DOMContentLoaded", () => {
    * Compara cada día del calendario contra los rangos bloqueados.
    */
   function isDateDisabled(date) {
+    if (!availabilityLoaded) return true;
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, "0");
     const d = String(date.getDate()).padStart(2, "0");
@@ -68,6 +74,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function setRentalType(type) {
     currentRentalType = type;
     const isMonthly = type === "monthly";
+    document.getElementById("weekly-stay-help").hidden = type !== "weekly";
+    if (priceDisplay) priceDisplay.innerHTML = "";
+    bookingMessage.textContent = "";
+    bookingMessage.className = "booking-message";
 
     shortStayFields.style.display = isMonthly ? "none" : "block";
     monthlyFields.style.display = isMonthly ? "block" : "none";
@@ -81,6 +91,8 @@ document.addEventListener("DOMContentLoaded", () => {
       el.required = isMonthly;
     });
 
+    if (monthlyStartInput) monthlyStartInput.disabled = !isMonthly || !availabilityLoaded;
+
     if (isMonthly) {
       updateMonthlyPriceDisplay();
     } else {
@@ -90,6 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   rentalBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (btn.disabled) return;
       rentalBtns.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       setRentalType(btn.dataset.type);
@@ -107,6 +120,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const requestSequence = ++priceRequestSequence;
     const startDate = monthlyStartInput.value;
     const months = parseInt(monthlyDurationSelect.value) || 3;
+    if (priceDisplay) priceDisplay.innerHTML = "";
+    bookingMessage.textContent = "";
+    bookingMessage.className = "booking-message";
 
     if (!startDate) {
       if (priceDisplay) priceDisplay.innerHTML = "";
@@ -120,6 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           rental_type: "monthly",
+          checkIn: startDate,
           months,
         }),
       });
@@ -129,6 +146,11 @@ document.addEventListener("DOMContentLoaded", () => {
         currentRentalType !== "monthly"
       ) {
         return;
+      }
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "Unable to calculate monthly price. Please try again.");
       }
 
       if (response.ok) {
@@ -151,9 +173,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 <span>Mecklenburg Sales Tax (${pricing.tax_rates.mecklenburg_sales.toFixed(2)}%):</span>
                 <span>$${pricing.mecklenburg_sales_tax.toFixed(2)}</span>
               </div>
-              <div class="price-row" style="color: #999; font-style: italic;">
+              <div class="price-row tax-row">
                 <span>Occupancy Tax:</span>
-                <span>$0.00 (not applicable)</span>
+                <span>$${pricing.mecklenburg_occupancy_tax.toFixed(2)}</span>
               </div>
               <div class="price-row total-row">
                 <span><strong>Total:</strong></span>
@@ -170,6 +192,9 @@ document.addEventListener("DOMContentLoaded", () => {
       ) {
         return;
       }
+      if (priceDisplay) priceDisplay.innerHTML = "";
+      bookingMessage.textContent = error.message || "Unable to calculate monthly price. Please try again.";
+      bookingMessage.className = "booking-message error";
       console.error("Error calculating monthly price:", error);
     }
   }
@@ -180,6 +205,7 @@ document.addEventListener("DOMContentLoaded", () => {
   today.setHours(0, 0, 0, 0);
 
   const commonOpts = {
+    minDate: today,
     dateFormat: "Y-m-d",
     disableMobile: true,
     disable: [isDateDisabled],
@@ -212,7 +238,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Si checkout actual es menor al nuevo mínimo, limpiarlo
         const currentCheckout = checkoutPicker.selectedDates[0];
-        if (currentCheckout && currentCheckout < minCheckout) {
+        if (currentCheckout && isCheckoutDisabled(currentCheckout)) {
           checkoutPicker.clear();
         }
       }
@@ -220,9 +246,20 @@ document.addEventListener("DOMContentLoaded", () => {
     },
   });
 
-  // Check-out: hoy es selectable si no está bloqueado
+  // Checkout is exclusive. It may coincide with the next arrival.
+  function isCheckoutDisabled(date) {
+    if (!availabilityLoaded) return true;
+    const start = checkinPicker.selectedDates[0];
+    const endDay = formatDateLocal(date);
+    if (!start) return bookedDateRanges.some(r => r.from < endDay && endDay < r.to);
+    const startDay = formatDateLocal(start);
+    return endDay <= startDay ||
+      bookedDateRanges.some(r => r.from < endDay && startDay < r.to);
+  }
+
   const checkoutPicker = flatpickr("#checkout", {
     ...commonOpts,
+    disable: [isCheckoutDisabled],
     onChange: function () {
       updatePriceDisplay();
     },
@@ -233,23 +270,71 @@ document.addEventListener("DOMContentLoaded", () => {
   // de precio consulta sus selecciones actuales.
   setRentalType("short_stay");
 
+  // A weekly price is offered only after the owner configures it.
+  fetch(`${API_URL}/api/weekly-rate`)
+    .then((response) => response.ok ? response.json() : null)
+    .then((rate) => {
+      if (rate?.available && Number.isFinite(rate.weekly_rate) && rate.weekly_rate > 0) {
+        const button = document.getElementById("weekly-rental-btn");
+        button.hidden = false;
+        button.disabled = false;
+      }
+    })
+    .catch(() => {}); // Keep the option unavailable if its price cannot load.
+
   // ============ FECHAS BLOQUEADAS ============
 
   fetchBookedDates();
   setInterval(fetchBookedDates, 30000);
 
-  async function fetchBookedDates() {
-    try {
-      const response = await fetch(`${API_URL}/api/bookings`);
-      if (response.ok) {
-        bookedDateRanges = await response.json();
-        // Refrescar los calendarios con las nuevas fechas
+  function fetchBookedDates() {
+    if (availabilityRequest) return availabilityRequest;
+    availabilityRequest = (async () => {
+      const controller = new AbortController();
+      let timeout;
+      try {
+        const ranges = await Promise.race([
+          (async () => {
+            const response = await fetch(`${API_URL}/api/bookings`, {
+              cache: "no-store", signal: controller.signal,
+            });
+            if (!response.ok) throw new Error("Availability request failed");
+            return response.json();
+          })(),
+          new Promise((_, reject) => {
+            timeout = setTimeout(() => {
+              controller.abort();
+              reject(new Error("Availability request timed out"));
+            }, 15000);
+          }),
+        ]);
+        if (!Array.isArray(ranges) || ranges.some((range) =>
+          !range || typeof range.from !== "string" || typeof range.to !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(range.from) || !/^\d{4}-\d{2}-\d{2}$/.test(range.to) ||
+          range.to <= range.from)) throw new Error("Invalid availability response");
+        bookedDateRanges = ranges;
+        availabilityLoaded = true;
+        if (bookingMessage.textContent === availabilityError) {
+          bookingMessage.textContent = "";
+          bookingMessage.className = "booking-message";
+        }
+        return true;
+      } catch {
+        // Preserve the last known blocks, but never display unchecked dates as available.
+        availabilityLoaded = false;
+        if (!paymentInProgress) {
+          bookingMessage.textContent = availabilityError;
+          bookingMessage.className = "booking-message error";
+        }
+        return false;
+      } finally {
+        clearTimeout(timeout);
         checkinPicker.set("disable", [isDateDisabled]);
-        checkoutPicker.set("disable", [isDateDisabled]);
+        checkoutPicker.set("disable", [isCheckoutDisabled]);
+        if (monthlyStartInput) monthlyStartInput.disabled = currentRentalType !== "monthly" || !availabilityLoaded;
       }
-    } catch (error) {
-      console.error("Error fetching booked dates:", error);
-    }
+    })().finally(() => { availabilityRequest = null; });
+    return availabilityRequest;
   }
 
   // ============ VALIDACIONES ============
@@ -268,6 +353,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function updatePriceDisplay() {
     const requestSequence = ++priceRequestSequence;
+    const rentalType = currentRentalType;
     const checkInDate = checkinPicker.selectedDates[0];
     const checkOutDate = checkoutPicker.selectedDates[0];
 
@@ -299,6 +385,7 @@ document.addEventListener("DOMContentLoaded", () => {
         body: JSON.stringify({
           checkIn: formatDateLocal(checkInDate),
           checkOut: formatDateLocal(checkOutDate),
+          rental_type: rentalType,
         }),
       });
 
@@ -328,7 +415,7 @@ document.addEventListener("DOMContentLoaded", () => {
         priceDisplay.innerHTML = `
             <div class="price-breakdown">
               <div class="price-row">
-                <span>Nightly rate × ${nights} nights:</span>
+                <span>${rentalType === "weekly" ? `Weekly rate $${pricing.weekly_rate.toFixed(2)} × ${pricing.weeks} week(s)` : `Nightly rate × ${nights} nights`}:</span>
                 <span>$${pricing.subtotal.toFixed(2)}</span>
               </div>${cleaningRow}
               <div class="price-row tax-row">
@@ -362,7 +449,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function showBookingConfirmation({ checkIn, checkOut, nights, pricing }) {
     document.getElementById("confirm-checkin").textContent = checkIn;
     document.getElementById("confirm-checkout").textContent = checkOut;
-    document.getElementById("confirm-nights").textContent = nights;
+    document.getElementById("confirm-nights").textContent = pricing.rental_type === "weekly"
+      ? `${pricing.weeks} week(s) · ${nights} nights` : `${nights} nights`;
+    document.getElementById("confirm-cleaning-row").hidden = !(pricing.cleaning_fee > 0);
+    document.getElementById("confirm-cleaning").textContent = `$${(pricing.cleaning_fee || 0).toFixed(2)}`;
     document.getElementById("confirm-base").textContent =
       `$${pricing.subtotal.toFixed(2)}`;
     document.getElementById("confirm-meck-sales").textContent =
@@ -396,10 +486,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   bookingForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    submitting = true;
     bookingMessage.textContent = "";
     bookingMessage.className = "booking-message";
 
     try {
+      if (!(await fetchBookedDates())) return;
       if (currentRentalType === "monthly") {
         // ── Arriendo Mensual ──
         const startDate = monthlyStartInput.value;
@@ -412,11 +505,17 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         // Calcular fechas de check-in y check-out para el calendario
-        const start = new Date(startDate);
+        const start = new Date(`${startDate}T00:00:00`);
         const end = new Date(start);
-        end.setMonth(end.getMonth() + months);
+        end.setMonth(start.getMonth() + months + 1, 0);
+        end.setDate(Math.min(start.getDate(), end.getDate()));
         const checkIn = formatDateLocal(start);
         const checkOut = formatDateLocal(end);
+        if (!isRangeAvailable(start, end)) {
+          bookingMessage.textContent = "One or more dates in this range are no longer available. Please select different dates.";
+          bookingMessage.className = "booking-message error";
+          return;
+        }
 
         bookingMessage.textContent = "Calculating price...";
         bookingMessage.className = "booking-message";
@@ -426,6 +525,7 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             rental_type: "monthly",
+            checkIn: startDate,
             months,
           }),
         });
@@ -433,6 +533,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!priceResponse.ok) throw new Error("Failed to calculate price");
         const pricing = await priceResponse.json();
 
+        if (pricing.checkIn !== checkIn || pricing.checkOut !== checkOut) {
+          throw new Error("Monthly dates could not be verified. Please try again later.");
+        }
+        document.getElementById("confirm-cleaning-row").hidden = true;
         // Mostrar confirmación adaptada para mensual
         document.getElementById("confirm-checkin").textContent = checkIn;
         document.getElementById("confirm-checkout").textContent = checkOut;
@@ -443,7 +547,7 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("confirm-meck-sales").textContent =
           `$${pricing.mecklenburg_sales_tax.toFixed(2)}`;
         document.getElementById("confirm-meck-occupancy").textContent =
-          `$0.00 (N/A)`;
+          `$${pricing.mecklenburg_occupancy_tax.toFixed(2)}`;
         document.getElementById("confirm-total").textContent =
           `$${pricing.total.toFixed(2)}`;
         confirmModal.classList.add("show");
@@ -470,6 +574,7 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
 
+        paymentInProgress = true;
         bookingMessage.textContent = "Preparing secure payment... Please wait.";
         bookingMessage.className = "booking-message";
 
@@ -495,9 +600,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const session = await sessionResponse.json();
-        localStorage.setItem("pending_booking_checkIn", checkIn);
-        localStorage.setItem("pending_booking_checkOut", checkOut);
-        localStorage.setItem("pending_session_id", session.id);
 
         if (session.url) {
           window.location.href = session.url;
@@ -505,7 +607,8 @@ document.addEventListener("DOMContentLoaded", () => {
           throw new Error("No checkout URL provided");
         }
       } else {
-        // ── Estancia Corta ──
+        // Short and weekly stays share dates; preserve the selected mode through confirmation.
+        const rentalType = currentRentalType;
         const checkInDate = checkinPicker.selectedDates[0];
         const checkOutDate = checkoutPicker.selectedDates[0];
 
@@ -530,9 +633,6 @@ document.addEventListener("DOMContentLoaded", () => {
           (checkOutDate - checkInDate) / (1000 * 60 * 60 * 24),
         );
 
-        // Recargar fechas antes de validar
-        await fetchBookedDates();
-
         if (!isRangeAvailable(checkInDate, checkOutDate)) {
           bookingMessage.textContent =
             "One or more dates in this range are no longer available. Please select different dates.";
@@ -546,7 +646,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const priceResponse = await fetch(`${API_URL}/api/calculate-price`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ checkIn, checkOut }),
+          body: JSON.stringify({ checkIn, checkOut, rental_type: rentalType }),
         });
 
         if (!priceResponse.ok) {
@@ -566,6 +666,7 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
 
+        paymentInProgress = true;
         bookingMessage.textContent = "Preparing secure payment... Please wait.";
         bookingMessage.className = "booking-message";
 
@@ -577,6 +678,7 @@ document.addEventListener("DOMContentLoaded", () => {
             body: JSON.stringify({
               checkIn,
               checkOut,
+              rental_type: rentalType,
               guests: guestsSelect ? parseInt(guestsSelect.value) : 2,
             }),
           },
@@ -591,9 +693,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const session = await sessionResponse.json();
 
-        localStorage.setItem("pending_booking_checkIn", checkIn);
-        localStorage.setItem("pending_booking_checkOut", checkOut);
-        localStorage.setItem("pending_session_id", session.id);
 
         if (session.url) {
           window.location.href = session.url;
@@ -605,6 +704,9 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Payment error:", error);
       bookingMessage.textContent = `Error: ${error.message}. Please try again or contact us.`;
       bookingMessage.className = "booking-message error";
+    } finally {
+      submitting = false;
+      paymentInProgress = false;
     }
   });
 });

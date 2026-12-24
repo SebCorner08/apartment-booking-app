@@ -420,6 +420,9 @@
                 >
                   <i class="fas fa-moon"></i> Short Stay
                 </button>
+                <button type="button" class="rental-type-btn" data-type="weekly" id="weekly-rental-btn" hidden disabled>
+                  <i class="fas fa-calendar-week" aria-hidden="true"></i> Weekly Rental
+                </button>
                 <button
                   type="button"
                   class="rental-type-btn"
@@ -431,6 +434,7 @@
 
               <!-- Short Stay Fields -->
               <div id="short-stay-fields">
+                <p id="weekly-stay-help" hidden>Choose a stay in whole weeks (7, 14, 21 nights…). The weekly rate, cleaning fee and taxes appear below.</p>
                 <div class="booking-form-grid">
                   <!-- Check-in -->
                   <div class="form-group">
@@ -512,8 +516,7 @@
                 <div class="date-legend">
                   <i class="fas fa-info-circle"></i>
                   <span
-                    >Monthly rental: sales tax only (8.25%), no occupancy
-                    tax</span
+                    >Taxes are calculated for your selected dates.</span
                   >
                 </div>
               </div>
@@ -557,7 +560,7 @@
                     <strong id="confirm-checkout"></strong>
                   </div>
                   <div class="confirm-modal-row">
-                    <span>Nights</span>
+                    <span>Stay</span>
                     <strong id="confirm-nights"></strong>
                   </div>
                 </div>
@@ -566,6 +569,10 @@
                   <div class="confirm-modal-row">
                     <span>Base</span>
                     <strong id="confirm-base"></strong>
+                  </div>
+                  <div class="confirm-modal-row" id="confirm-cleaning-row" hidden>
+                    <span>Cleaning fee</span>
+                    <strong id="confirm-cleaning"></strong>
                   </div>
                   <div class="confirm-modal-row">
                     <span>Meck. Sales Tax</span>
@@ -785,7 +792,7 @@
           navMenu.inert = true;
           navMenu.setAttribute("aria-hidden", "true");
           navToggle.setAttribute("aria-expanded", "false");
-          navToggle.focus();
+          navToggle.focus({ preventScroll: true });
         }
 
         // Función para mostrar el menú
@@ -805,10 +812,25 @@
         }
         navMenu.addEventListener("keydown", (event) => {
           if (event.key === "Escape") closeNavigation();
+          if (event.key !== "Tab") return;
+          if (event.shiftKey && document.activeElement === navLinks[0]) {
+            event.preventDefault();
+            navClose.focus();
+          } else if (!event.shiftKey && document.activeElement === navClose) {
+            event.preventDefault();
+            navLinks[0].focus();
+          }
         });
         // Función para cerrar el menú al hacer clic en el enlace
         navLinks.forEach((link) => {
-          link.addEventListener("click", closeNavigation);
+          link.addEventListener("click", () => {
+            closeNavigation();
+            const target = document.querySelector(link.hash);
+            if (target) {
+              target.tabIndex = -1;
+              target.focus({ preventScroll: true });
+            }
+          });
         });
       });
     </script>
