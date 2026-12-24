@@ -42,7 +42,11 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/audit76"
           cp package.json package-lock.json "$RUNNER_TEMP/audit76/"
-          (cd "$RUNNER_TEMP/audit76" && npm audit fix --package-lock-only --ignore-scripts)
+          (cd "$RUNNER_TEMP/audit76" && npm audit fix --package-lock-only --ignore-scripts) || echo "Preview has outstanding advisory, original audit follows"
+          npm view tar@7 version | tail -6
+          npm view sqlite3@latest version dependencies --json
+          npm view node-gyp@latest version dependencies.tar --json
+          npm view tar@latest version engines --json
           diff -u package-lock.json "$RUNNER_TEMP/audit76/package-lock.json" || test $? -eq 1
       - run: npm ci
       - name: Rebuild sqlite3 from source
