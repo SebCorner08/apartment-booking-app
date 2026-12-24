@@ -66,8 +66,17 @@ jobs:
           sandbox_key="${STRIPE_TEST_SECRET_KEY:-}"
           unset STRIPE_TEST_SECRET_KEY STRIPE_SECRET_KEY
           trim_sandbox_key() {
-            sandbox_key="${sandbox_key#"${sandbox_key%%[![:space:]]*}"}"
-            sandbox_key="${sandbox_key%"${sandbox_key##*[![:space:]]}"}"
+            # Pass the value only via stdin. Capture normalized text without logging it.
+            sandbox_key="$(printf '%s' "$sandbox_key" | python3 -I -c '
+          import sys, unicodedata
+          value = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+          def edge(c):
+              return c.isspace() or unicodedata.category(c) == "Cf"
+          start, end = 0, len(value)
+          while start < end and edge(value[start]): start += 1
+          while start < end and edge(value[end-1]): end -= 1
+          sys.stdout.buffer.write(value[start:end].encode("utf-8"))
+          ')"
           }
           trim_sandbox_key
           if [[ "$sandbox_key" == STRIPE_TEST_SECRET_KEY=* ]]; then
@@ -78,6 +87,7 @@ jobs:
             \"*\") sandbox_key="${sandbox_key#\"}"; sandbox_key="${sandbox_key%\"}" ;;
             \'*\') sandbox_key="${sandbox_key#\'}"; sandbox_key="${sandbox_key%\'}" ;;
           esac
+          trim_sandbox_key
           if [[ ! "$sandbox_key" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
             case "$sandbox_key" in
               '') echo 'Sandbox credential missing' ;;
@@ -88,6 +98,7 @@ jobs:
               *\"*|*\'*|*“*|*”*|*‘*|*’*) echo 'Sandbox credential quoted incorrectly' ;;
               *[[:space:]]*) echo 'Sandbox credential contains whitespace' ;;
               sk_test_*|rk_test_*) echo 'Sandbox credential malformed test key' ;;
+              *sk_test_*|*rk_test_*) echo 'Sandbox credential embedded prefix' ;;
               *) echo 'Sandbox credential unrecognized' ;;
             esac
             exit 1
