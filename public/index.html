@@ -702,7 +702,13 @@
       </section>
     </main>
 
+    <aside id="ad-choice" hidden tabindex="-1" aria-label="Advertising preferences">
+      <p>Allow Google Ads and Meta to use cookies to measure visits and confirmed bookings? They may receive the purchase value, currency and a reservation reference. You can change your choice below.</p>
+      <button type="button" id="ad-allow">Allow measurement</button>
+      <button type="button" id="ad-decline">Decline</button>
+    </aside>
     <footer>
+      <button type="button" id="ad-settings" hidden>Advertising preferences</button>
       <div class="container">
         <p>
           &copy; <span id="year"></span> Lakeside Serenity Davidson. All rights
@@ -716,6 +722,7 @@
     <script src="https://unpkg.com/aos@next/dist/aos.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="booking.js"></script>
+    <script src="measurement.js"></script>
 
     <script>
       document.addEventListener("DOMContentLoaded", () => {

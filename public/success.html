@@ -15,6 +15,7 @@
       <p><a href="/">Return home</a></p>
     </div>
 
+    <script src="measurement.js"></script>
     <script>
       // El frontend (Netlify) y el backend viven en dominios distintos.
       const PROD_API_URL = "https://escapelakenorman-api-l2da.onrender.com";
@@ -45,6 +46,8 @@
               !isDate(booking.checkIn) || !isDate(booking.checkOut) ||
               booking.checkOut <= booking.checkIn) throw new Error();
           messageEl.textContent = `Reservation #${booking.bookingId} confirmed. Arrival ${booking.checkIn}. Departure ${booking.checkOut}.`;
+          // Optional measurement must never change the guest confirmation.
+          try { window.reportVerifiedStay?.(booking); } catch { /* disabled */ }
         } catch {
           messageEl.textContent = "We could not verify your reservation. Refresh this page or contact your host before paying again.";
         }

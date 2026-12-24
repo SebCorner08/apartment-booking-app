@@ -1509,3 +1509,14 @@ body:has(.confirm-modal-overlay.show, .show-menu) .contact-fab { display: none; 
   .nav-menu-mobile { width: 90%; padding: 48px 18px; }
   .nav-list-mobile { gap: 20px; }
 }
+
+#ad-choice { padding: 24px 8%; text-align: center; background: #edf6f7; color: #123449; }
+#ad-choice button, #ad-settings {
+  padding: 12px 16px;
+  margin: 6px;
+  border-radius: 8px;
+  border: 1px solid #185976;
+  color: #185976;
+  background: white;
+  cursor: pointer;
+}
