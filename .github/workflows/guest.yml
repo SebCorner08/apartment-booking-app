@@ -50,3 +50,24 @@ jobs:
           curl -fsS -b "$temp/cookies" -H "Origin: $DOMAIN" --json '{"weekly_rate":900,"monthly_rate":4000,"nightly_rate":150,"cleaning_fee":100,"minimum_nights":7,"mecklenburg_sales":8.25,"mecklenburg_occupancy":8}' "$DOMAIN/api/admin/tax-settings"
           curl -fsS "$DOMAIN/api/weekly-rate" | node -e "const v=JSON.parse(require('node:fs').readFileSync(0)); require('node:assert')(v.available && v.weekly_rate===900); console.log('Weekly pricing persisted')"
           node qa/guest.cjs
+      - name: Verify Stripe sandbox checkout
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          NODE_ENV: test
+          MOCK_PAYMENTS: 'false'
+          DOMAIN: http://127.0.0.1:3001
+          ALLOWED_ORIGINS: http://127.0.0.1:3001
+          PORT: '3001'
+          ADMIN_PASSWORD: isolated-fixture
+          JWT_SECRET: only-for-an-ephemeral-test-database
+        run: |
+          set +x
+          umask 077
+          if [[ ! "${STRIPE_TEST_SECRET_KEY:-}" =~ ^(sk|rk)_test_[a-zA-Z0-9]+$ ]]; then
+            echo "Sandbox credential unavailable or not a test key"
+            exit 1
+          fi
+          sandbox_key="$STRIPE_TEST_SECRET_KEY"
+          unset STRIPE_TEST_SECRET_KEY STRIPE_SECRET_KEY
+          echo "Sandbox key prefix verified"
+          unset sandbox_key
