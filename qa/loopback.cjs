@@ -3,7 +3,10 @@
 const { Server } = require("node:http");
 const listen = Server.prototype.listen;
 Server.prototype.listen = function (port, ready) {
-  if (process.env.NODE_ENV !== "test" || process.env.MOCK_PAYMENTS !== "true" ||
+  const mock = process.env.MOCK_PAYMENTS === "true" && !process.env.STRIPE_SECRET_KEY;
+  const sandbox = process.env.MOCK_PAYMENTS === "false" &&
+    /^(sk|rk)_test_[a-zA-Z0-9]+$/.test(process.env.STRIPE_SECRET_KEY || "");
+  if (process.env.NODE_ENV !== "test" || !(mock || sandbox) ||
       String(port) !== "3001" || typeof ready !== "function") {
     throw Error("Unexpected test listener configuration");
   }
