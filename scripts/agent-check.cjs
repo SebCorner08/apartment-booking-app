@@ -15,7 +15,17 @@ const requireOk = (condition, message) => { if (!condition) throw Error(message)
 const text = s => typeof s === 'string' && s.trim().length > 0;
 const id = s => text(s) && !/^agt[-_.]/i.test(s) && /^[a-z0-9][a-z0-9._-]*$/.test(s);
 const includes = (scope, file) => scope.endsWith('/') ? file.startsWith(scope) : file === scope;
-const risk = /^(?:\.github\/workflows\/|scripts\/agent-check|server\/.*(?:payment|stripe|database|migrat|auth|session)|server\/index\.js|public\/(?:admin|login)\.html)/i;
+const riskPrefixes = [
+  '.github/workflows/', 'scripts/agent-check', 'server/index.js', 'public/admin.html', 'public/login.html'
+];
+function sensitive(path) {
+  const name = path.toLowerCase();
+  // Only plans use trailing slashes. Check both descendants and ancestors of protected prefixes.
+  const directory = name.endsWith('/');
+  if (riskPrefixes.some(prefix => name.startsWith(prefix) || (directory && prefix.startsWith(name)))) return true;
+  // A protected module could be added at any depth under server/.
+  return name.startsWith('server/') && (directory || /payment|stripe|database|migrat|auth|session/.test(name));
+}
 
 function parseBody(body) {
   const blocks = [...body.matchAll(/^```agent-run[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)];
@@ -68,7 +78,7 @@ function validate(data, actual, preflight = false) {
     ? qa.verdict === 'QA_CONFORM' : !Object.hasOwn(qa, 'verdict')),
     'Only conform records may carry a verdict and must include QA_CONFORM');
   if (qa.status === 'not_required') {
-    requireOk(text(qa.reason) && !(preflight ? scopes : actual.files).some(p => risk.test(p)),
+    requireOk(text(qa.reason) && !(preflight ? scopes : actual.files).some(sensitive),
       'State the QA rationale. Sensitive changes require independent review');
   } else if (preflight) {
     requireOk(qa?.status === 'required', 'Plan QA before work. Do not claim conformance');
