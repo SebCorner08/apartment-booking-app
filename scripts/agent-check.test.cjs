@@ -31,6 +31,9 @@ test('reject ambiguous Markdown declarations, including a second human declarati
   const valid = 'Refs #12\n' + block + '\n';
   assert.deepEqual(parseBody(human), { mode: 'human' });
   assert.deepEqual(parseBody(valid + '~~~text\nnotes\n~~~'), record);
+  assert.deepEqual(parseBody(valid + '```agent-runner\nnotes\n```'), record);
+  assert.deepEqual(parseBody(valid + '~~~agent-run-example\nnotes\n~~~'), record);
+  assert.throws(() => parseBody(valid + '~~~agent-run extra\n{}\n~~~'), /exactly one/);
   assert.deepEqual(parseBody(valid + 'The opener is ```agent-run followed by JSON.'), record);
   assert.deepEqual(parseBody('> Explain ~~~agent-run here.\n' + valid), record);
   assert.throws(() => parseBody(valid + ' > 1) - > ```` AgEnT-RuN\n{}\n````'), /exactly one/);
