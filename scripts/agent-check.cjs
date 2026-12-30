@@ -50,13 +50,15 @@ function parseUniqueJSON(source) {
 function parseBody(body) {
   const blocks = [...body.matchAll(/^```agent-run[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)];
   // Require the canonical opener and reject other declarations even in lists or quotes.
-  const markers = body.match(/^[ \t]*(?:(?:>|(?:[-+*]|\d{1,9}[.)]|\[[ x]\])(?=[ \t]))[ \t]*)*(?:`{3,}|~{3,})[ \t]*agent-run(?=\s|$)/gim);
+  // Backtick fence info cannot contain another backtick on that line. Tilde fences allow it.
+  const markers = body.match(/^[ \t]*(?:(?:>|(?:[-+*]|\d{1,9}[.)]|\[[ x]\])(?=[ \t]))[ \t]*)*(?:`{3,}(?=[^`\r\n]*$)|~{3,})[ \t]*agent-run(?=\s|$)/gim);
   requireOk(blocks.length === 1 && markers?.length === 1,
     'Include exactly one fenced agent-run JSON block');
   const data = parseUniqueJSON(blocks[0][1]);
   if (Number.isSafeInteger(data.issue)) {
     const prose = body.slice(0, blocks[0].index) + body.slice(blocks[0].index + blocks[0][0].length);
-    requireOk(new RegExp('(^|\\s)#' + data.issue + '\\b').test(prose), 'Reference the same #issue outside the block');
+    const references = prose.matchAll(/(?:^|[\s([{,;:!?"'“‘*])#(\d+)(?![\p{L}\p{N}_])/gu);
+    requireOk([...references].some(match => match[1] === String(data.issue)), 'Reference the same #issue outside the block');
   }
   return data;
 }
