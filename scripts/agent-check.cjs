@@ -17,7 +17,7 @@ const text = s => typeof s === 'string' && s.trim().length > 0;
 const id = s => text(s) && !/^agt[-_.]/i.test(s) && /^[a-z0-9][a-z0-9._-]*$/.test(s);
 const includes = (scope, file) => scope.endsWith('/') ? file.startsWith(scope) : file === scope;
 const riskPrefixes = [
-  '.github/workflows/', 'scripts/agent-check', 'server/index.js', 'public/admin.html', 'public/login.html'
+  '.github/workflows/', 'scripts/agent-check', 'server/index.js'
 ];
 function sensitive(path) {
   const name = path.toLowerCase();
@@ -25,11 +25,8 @@ function sensitive(path) {
   // Only plans use trailing slashes. Check both descendants and ancestors of protected prefixes.
   const directory = name.endsWith('/');
   if (riskPrefixes.some(prefix => name.startsWith(prefix) || (directory && prefix.startsWith(name)))) return true;
-  if (name.startsWith('public/')) {
-    if (directory) return true;
-    return /\.(?:[cm]?[jt]sx?|html?)$/.test(name) &&
-      /booking|tax|pric(?:e|ing)|payment|stripe|admin|auth|login|session|checkout|receipt|success|cancel/.test(name);
-  }
+  // Any page or module can contain booking controls or handle guest data.
+  if (name.startsWith('public/')) return directory || /\.(?:[cm]?[jt]sx?|html?)$/.test(name);
   // Protect new executable modules even if their names do not describe the risk.
   return name.startsWith('server/') && (directory || /\.[cm]?[jt]sx?$/.test(name) ||
     /payment|stripe|database|migrat|auth|session/.test(name));
