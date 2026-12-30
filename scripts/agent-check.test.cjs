@@ -11,7 +11,7 @@ const head = 'b'.repeat(40);
 const branch = 'issue-12/booking';
 const owner = 'AGT-LEAD-001';
 const actor = { id: 'lead', roleBlob: 'c'.repeat(40), role: owner, scope: ['public/'] };
-const qa = { status: 'conform', reviewer: 'auditor', head, evidence: 'node test.js passed' };
+const qa = { status: 'conform', verdict: 'QA_CONFORM', reviewer: 'auditor', head, evidence: 'node test.js passed' };
 const record = { issue: 12, branch, baseline, head, owner, actors: [actor], qa };
 const actual = { branch, baseline, head, files: ['public/home.html'], roles: { [owner]: actor.roleBlob } };
 const fence = '```';
@@ -51,8 +51,36 @@ test('record matches actual branch, files, contributor definitions and QA', () =
   const split = { ...record, actors: [actor, backend] };
   const change = { ...actual, roles: { ...actual.roles, [backend.role]: backend.roleBlob }, files: [...actual.files, 'server/payment.js'] };
   validate(split, change);
+  assert.throws(() => validate({ ...split, actors: [actor, { ...backend, role: [backend.role] }] }, change));
   assert.throws(() => validate({ ...split, qa: optional }, change));
   assert.throws(() => validate({ ...split, qa: { ...qa, reviewer: backend.id } }, change));
+});
+
+test('partial checks, role-shaped IDs and early verdicts cannot certify a candidate', () => {
+  const partial = { status: 'conform', reviewer: 'auditor', head, evidence: 'partial tests only' };
+  assert.throws(() => validate({ ...record, qa: partial }, actual));
+  assert.throws(() => validate({ ...record, qa: { ...qa, verdict: 'partial' } }, actual));
+  assert.throws(() => validate({ ...record, qa: { ...qa, reviewer: 'agt-qa-001' } }, actual));
+  assert.throws(() => validate({ ...record, actors: [{ ...actor, id: 'agt-lead-001' }] }, actual));
+  const plan = { ...record, qa: { status: 'required', verdict: 'QA_CONFORM' } };
+  delete plan.head;
+  assert.throws(() => validate(plan, actual, true));
+  assert.throws(() => validate({ ...record, qa: {
+    status: 'not_required', reason: 'copy only', verdict: 'QA_CONFORM'
+  } }, actual));
+});
+
+test('owner-request records are limited to specific governance documents', () => {
+  const docs = { ...record, issue: 'owner-request', actors: [{ ...actor, scope: ['AGENTS.md'] }] };
+  const docChange = { ...actual, files: ['AGENTS.md'] };
+  validate(docs, docChange);
+  const plan = { ...docs, qa: { status: 'required' } };
+  delete plan.head;
+  validate(plan, { ...actual, files: [] }, true);
+  assert.throws(() => validate({ ...plan, actors: [actor] }, { ...actual, files: [] }, true));
+  assert.throws(() => validate({ ...docs, actors: [{ ...actor, scope: ['AGENTS.md', 'server/'] }] }, docChange));
+  assert.throws(() => validate({ ...docs, actors: [actor] }, actual));
+  assert.throws(() => validate(docs, actual));
 });
 
 test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
