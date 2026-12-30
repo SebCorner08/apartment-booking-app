@@ -29,7 +29,8 @@ Record startup confirmations and specialist handoffs here. Replace qa with one o
 
 - Implementation owner, RESULT_SUBMITTED revision and changed files
 - Commands, results, CI links and isolation from customer data
-- Independent reviewer’s exact verdict or risk rationale
+- Independent QA verdict or risk rationale
+- Critical review for AI-authored code — reviewer, role revision, exact head, verdict, findings, disposition and gaps
 - Failed, skipped or outstanding checks
 - Impact on credentials, bookings, data, payments, authentication and infrastructure
 - Migration and rollback instructions when relevant
