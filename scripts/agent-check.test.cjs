@@ -1,0 +1,106 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+const os = require('node:os');
+const { validate, parseBody } = require('./agent-check.cjs');
+
+const baseline = 'a'.repeat(40);
+const head = 'b'.repeat(40);
+const branch = 'issue-12/booking';
+const owner = 'AGT-LEAD-001';
+const actor = { id: 'lead', roleBlob: 'c'.repeat(40), role: owner, scope: ['public/'] };
+const qa = { status: 'conform', reviewer: 'auditor', head, evidence: 'node test.js passed' };
+const record = { issue: 12, branch, baseline, head, owner, actors: [actor], qa };
+const actual = { branch, baseline, head, files: ['public/home.html'], roles: { [owner]: actor.roleBlob } };
+const fence = '```';
+const block = fence + 'agent-run\n' + JSON.stringify(record) + '\n' + fence;
+
+test('exactly one record and explicit human declaration', () => {
+  assert.deepEqual(parseBody('Summary #12\r\n' + block.replaceAll('\n', '\r\n')), record);
+  for (const bad of ['', block, 'Refs #123\n' + block, block + '\n' + block, block.slice(0, -4)]) {
+    assert.throws(() => parseBody(bad));
+  }
+  assert.equal(validate({ mode: 'human' }, actual), 'human');
+  assert.throws(() => validate({ ...record, mode: 'human' }, actual));
+});
+
+test('record matches actual branch, files, contributor definitions and QA', () => {
+  validate(record, actual);
+  const optional = { status: 'not_required', reason: 'copy only' };
+  validate({ ...record, qa: optional }, actual);
+  for (const edit of [
+    { issue: 0 }, { branch: 'main' }, { baseline: head }, { head: baseline },
+    { owner: 'AGT-DATA-001' }, { actors: [] }, { actors: [actor, actor] },
+    { actors: [{ ...actor, role: 'AGT-OTHER' }], owner: 'AGT-OTHER' },
+    { actors: [{ ...actor, roleBlob: undefined }] },
+    { actors: [{ ...actor, roleBlob: baseline }] },
+    { actors: [{ ...actor, scope: ['public'] }] },
+    { actors: [{ ...actor, scope: ['public/', 'public/home.html'] }] },
+    { actors: [{ ...actor, scope: ['../'] }] },
+    { qa: { status: 'required' } }, { qa: { status: 'not_required' } },
+    { qa: { ...qa, reviewer: actor.id } }, { qa: { ...qa, head: baseline } },
+    { qa: { ...qa, evidence: '' } }
+  ]) assert.throws(() => validate({ ...record, ...edit }, actual), JSON.stringify(edit));
+  for (const evidence of ['pending', 'N/A', 'none', ' TODO ']) {
+    assert.throws(() => validate({ ...record, qa: { ...qa, evidence } }, actual));
+  }
+  assert.throws(() => validate(record, { ...actual, files: ['public/home.html', 'outside'] }));
+  const backend = { id: 'data', roleBlob: 'd'.repeat(40), role: 'AGT-DATA-001', scope: ['server/'] };
+  const split = { ...record, actors: [actor, backend] };
+  const change = { ...actual, roles: { ...actual.roles, [backend.role]: backend.roleBlob }, files: [...actual.files, 'server/payment.js'] };
+  validate(split, change);
+  assert.throws(() => validate({ ...split, qa: optional }, change));
+  assert.throws(() => validate({ ...split, qa: { ...qa, reviewer: backend.id } }, change));
+});
+
+test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-check-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const run = (bin, ...args) => execFileSync(bin, args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (...args) => run('git', ...args);
+  const cli = (...args) => run(process.execPath, require.resolve('./agent-check.cjs'), ...args);
+  const write = (file, data) => fs.writeFileSync(path.join(cwd, file), data);
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  fs.mkdirSync(path.join(cwd, 'agents'));
+  write('agents/AGT-LEAD-001-LEAD-INTEGRATOR.md', '---\nagent_id: AGT-LEAD-001\nstatus: ACTIVE\n---\n');
+  write('old.txt', 'rename fixture');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/main', base);
+  git('switch', '-qc', branch);
+  const contributor = { ...actor, roleBlob: git('rev-parse', 'HEAD:agents/AGT-LEAD-001-LEAD-INTEGRATOR.md') };
+  const plan = { ...record, baseline: base, actors: [{ ...contributor, scope: ['old.txt', 'new.txt'] }],
+    qa: { status: 'required' } };
+  delete plan.head;
+  write('.git/plan', JSON.stringify(plan));
+  write('.git/false-claim', JSON.stringify({ ...plan, qa }));
+  assert.throws(() => cli('--preflight', '.git/false-claim'));
+  write('.git/old-role', JSON.stringify({ ...plan, actors: [actor] }));
+  assert.throws(() => cli('--preflight', '.git/old-role'), /roleBlob/);
+  cli('--preflight', '.git/plan');
+  git('mv', 'old.txt', 'new.txt');
+  assert.throws(() => cli('--preflight', '.git/plan'));
+  git('commit', '-qm', 'rename');
+  let sha = git('rev-parse', 'HEAD');
+  function check(edits) {
+    const data = { ...plan, head: sha, qa: { ...qa, head: sha }, ...edits };
+    write('.git/event', JSON.stringify({ pull_request: {
+      base: { sha: base, ref: 'main' }, head: { sha, ref: branch },
+      body: 'Refs #12\n' + fence + 'agent-run\n' + JSON.stringify(data) + '\n' + fence
+    } }));
+    cli('--pr', '.git/event');
+  }
+  check({});
+  assert.throws(() => check({ actors: [{ ...contributor, scope: ['new.txt'] }] }));
+  assert.throws(() => check({ qa }));
+  write('agents/AGT-LEAD-001-LEAD-INTEGRATOR.md', '---\nagent_id: WRONG\nstatus: ACTIVE\n---\n');
+  git('commit', '-qam', 'replace role');
+  sha = git('rev-parse', 'HEAD');
+  assert.throws(() => check({ actors: [{ ...contributor, scope: ['old.txt', 'new.txt', 'agents/'] }] }),
+    /drops or replaces/);
+});
