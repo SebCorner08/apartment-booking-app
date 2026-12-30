@@ -53,15 +53,28 @@ function parseUniqueJSON(source) {
   return value;
 }
 
+// A dedented line can continue a list paragraph, but not after a blank
+// line or when a new block (heading, fence, list, quote or rule) begins.
+function paragraphText(line) {
+  const value = line.trim();
+  return value && !/^(?:#{1,6}(?:\s|$)|>|<|`{3,}|~{3,}|(?:[-+*]|\d{1,9}[.)])(?:\s|$))/.test(value) &&
+    !/^(?:=+|(?:-\s*){3,}|(?:_\s*){3,}|(?:\*\s*){3,})$/.test(value);
+}
+
 // The declaration must start outside any earlier Markdown example. A valid
 // closing line uses the same character at least as many times, with no info.
 function insideExample(prefix) {
   let outer = '';
+  let paragraph = false;
   const indents = [0];
   for (const raw of prefix.split(/\r\n?|\n/)) {
-    if (!raw.trim()) continue;
+    if (!raw.trim()) {
+      paragraph = false;
+      continue;
+    }
     const indent = raw.match(/^ */)[0].length;
-    // A nonblank dedent exits the list item, including an unclosed local fence.
+    if (paragraph && indent < indents.at(-1) && paragraphText(raw)) continue;
+    paragraph = false;
     while (indent < indents.at(-1)) {
       indents.pop();
       outer = '';
@@ -79,6 +92,7 @@ function insideExample(prefix) {
     }
     const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (open && (open[1][0] === '~' || !open[2].includes('`'))) outer = open[1];
+    else paragraph = indents.length > 1 && !/^ {4}/.test(line) && paragraphText(line);
   }
   // The canonical declaration is in column zero, outside every list item.
   return Boolean(outer) && indents.length === 1;
