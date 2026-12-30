@@ -50,98 +50,17 @@ function parseUniqueJSON(source) {
   return value;
 }
 
-// A dedented line can continue a list paragraph, but not after a blank
-// line or when a new block (heading, fence, list, quote or rule) begins.
-function paragraphText(line) {
-  const value = line.trim();
-  return value && !/^(?:#{1,6}(?:\s|$)|>|<|`{3,}|~{3,}|(?:[-+*]|0{0,8}1[.)])(?:\s|$))/.test(value) &&
-    !/^(?:=+|(?:-\s*){3,}|(?:_\s*){3,}|(?:\*\s*){3,})$/.test(value);
-}
-
-// Raw HTML can hide a declaration even across blank lines. Ignore literal
-// examples in inline code and ignore Markdown while inside a raw block.
-function htmlContext(line, context = '') {
-  const tokens = /`+|<!--|-->|<\/?(pre|script|style|textarea)(?=[\s>]|$)/gi;
-  // Only backtick runs of the same length can delimit inline code.
-  const nextRun = new Map();
-  const ends = new Map();
-  for (const run of [...line.matchAll(/`+/g)].reverse()) {
-    ends.set(run.index, nextRun.get(run[0]));
-    nextRun.set(run[0], run.index + run[0].length);
-  }
-  let skipUntil = 0;
-  for (const match of line.matchAll(tokens)) {
-    if (match.index < skipUntil) continue;
-    const token = match[0].toLowerCase();
-    if (context) {
-      if (token === context && (token === '-->' || /^\s*>/.test(line.slice(match.index + token.length)))) context = '';
-    } else if (token[0] === '`') {
-      skipUntil = ends.get(match.index) ?? 0;
-    } else if (token === '<!--') context = '-->';
-    else if (match[1] && token[1] !== '/') context = '</' + match[1].toLowerCase();
-  }
-  return context;
-}
-
-// The declaration must start outside any earlier Markdown example. A valid
-// closing line uses the same character at least as many times, with no info.
-function insideExample(prefix) {
-  let outer = '';
-  let html = '';
-  let paragraph = false;
-  const indents = [0];
-  for (const raw of prefix.split(/\r\n?|\n/)) {
-    if (!raw.trim()) {
-      paragraph = false;
-      continue;
-    }
-    if (html) {
-      html = htmlContext(raw, html);
-      paragraph = false;
-      continue;
-    }
-    const indent = raw.match(/^ */)[0].length;
-    if (paragraph && indent < indents.at(-1) && paragraphText(raw)) {
-      html = htmlContext(raw);
-      continue;
-    }
-    paragraph = false;
-    while (indent < indents.at(-1)) {
-      indents.pop();
-      outer = '';
-    }
-    let line = raw.slice(indents.at(-1));
-    if (outer) {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
-      if (close && close[1].startsWith(outer)) outer = '';
-      continue;
-    }
-    const list = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line);
-    if (list) {
-      indents.push(indents.at(-1) + list[0].length);
-      line = line.slice(list[0].length);
-    }
-    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (open && (open[1][0] === '~' || !open[2].includes('`'))) outer = open[1];
-    else {
-      html = htmlContext(line);
-      paragraph = indents.length > 1 && !/^ {4}/.test(line) && paragraphText(line);
-    }
-  }
-  // The canonical declaration is in column zero, outside every list item.
-  return Boolean(html) || (Boolean(outer) && indents.length === 1);
-}
-
 function parseBody(body) {
-  const blocks = [...body.matchAll(/^```agent-run[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)];
+  // Start at the first nonblank line so prose cannot hide the record in a comment or example.
+  const block = body.match(/^(?:[ \t]*\r?\n)*```agent-run[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?=\r?\n|$)/);
   // Require the canonical opener and reject other declarations even in lists or quotes.
   // Backtick fence info cannot contain another backtick on that line. Tilde fences allow it.
   const markers = body.match(/^[ \t]*(?:(?:>|(?:[-+*]|\d{1,9}[.)]|\[[ x]\])(?=[ \t]))[ \t]*)*(?:`{3,}(?=[^`\r\n]*$)|~{3,})[ \t]*agent-run(?=\s|$)/gim);
-  requireOk(blocks.length === 1 && markers?.length === 1 && !insideExample(body.slice(0, blocks[0].index)),
-    'Include exactly one fenced agent-run JSON block');
-  const data = parseUniqueJSON(blocks[0][1]);
+  requireOk(block && markers?.length === 1,
+    'Place exactly one unindented ```agent-run JSON block on the first nonblank line. Put prose after the closing fence.');
+  const data = parseUniqueJSON(block[1]);
   if (Number.isSafeInteger(data.issue)) {
-    const prose = body.slice(0, blocks[0].index) + body.slice(blocks[0].index + blocks[0][0].length);
+    const prose = body.slice(block[0].length);
     const references = prose.matchAll(/(?:^|[\s([{,;:!?"'“‘*])#(\d+)(?![\p{L}\p{N}_])/gu);
     requireOk([...references].some(match => match[1] === String(data.issue)), 'Reference the same #issue outside the block');
   }
