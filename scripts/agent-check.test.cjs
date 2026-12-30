@@ -54,6 +54,22 @@ test('reject ambiguous Markdown declarations, including a second human declarati
   }
 });
 
+test('example fences cannot supply the actual declaration', () => {
+  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
+  for (const outer of ['````', '~~~', '~~~~~']) {
+    for (const inner of [human, block]) {
+      const wrapped = 'Refs #12\n  ' + outer + 'markdown\n' + inner + '\n' + outer;
+      assert.throws(() => parseBody(wrapped), /exactly one/);
+    }
+    const example = outer + 'text\nhello\n' + outer + outer[0] + '\n';
+    assert.deepEqual(parseBody(example + human), { mode: 'human' });
+    assert.deepEqual(parseBody(example + 'Refs #12\n' + block), record);
+  }
+  for (const fakeClose of ['```', '~~~~', '```` more', '    ````']) {
+    assert.throws(() => parseBody('````md\n' + fakeClose + '\n' + human + '\n````'), /exactly one/);
+  }
+});
+
 test('reject duplicate decoded JSON keys even inside objects in arrays', () => {
   const parse = json => parseBody('Refs #12\n' + fence + 'agent-run\n' + json + '\n' + fence);
   const good = { ...record, actors: [actor, { ...actor, id: 'other' }],
@@ -166,11 +182,11 @@ test('preflight considers sensitive descendants while PRs check actual paths', (
     /Sensitive changes/);
 });
 
-test('server modules require QA in both plans and actual changes', () => {
+test('deployment controls and server modules require QA in both plans and actual changes', () => {
   const optional = { status: 'not_required', reason: 'copy only' };
   for (const file of ['server/confirmed-booking.js', 'server/db-promises.js', 'server/pricing-settings.js',
     'server/services/pricing-service.js', 'server/routes/admin-routes.js', 'server/new.cjs',
-    'server/services/new.mjs', 'Server/NEW.TS']) {
+    'server/services/new.mjs', 'Server/NEW.TS', 'netlify.toml', 'render.yaml', 'NETLIFY.TOML', 'Render.Yaml']) {
     const change = { ...actual, files: [file] };
     const submission = { ...record, actors: [{ ...actor, scope: [file] }], qa: optional };
     const plan = { ...submission };
