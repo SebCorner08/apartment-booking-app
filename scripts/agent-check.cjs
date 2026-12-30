@@ -54,14 +54,40 @@ function parseUniqueJSON(source) {
 // line or when a new block (heading, fence, list, quote or rule) begins.
 function paragraphText(line) {
   const value = line.trim();
-  return value && !/^(?:#{1,6}(?:\s|$)|>|<|`{3,}|~{3,}|(?:[-+*]|\d{1,9}[.)])(?:\s|$))/.test(value) &&
+  return value && !/^(?:#{1,6}(?:\s|$)|>|<|`{3,}|~{3,}|(?:[-+*]|0{0,8}1[.)])(?:\s|$))/.test(value) &&
     !/^(?:=+|(?:-\s*){3,}|(?:_\s*){3,}|(?:\*\s*){3,})$/.test(value);
+}
+
+// Raw HTML can hide a declaration even across blank lines. Ignore literal
+// examples in inline code and ignore Markdown while inside a raw block.
+function htmlContext(line, context = '') {
+  const tokens = /`+|<!--|-->|<\/?(pre|script|style|textarea)(?=[\s>]|$)/gi;
+  // Only backtick runs of the same length can delimit inline code.
+  const nextRun = new Map();
+  const ends = new Map();
+  for (const run of [...line.matchAll(/`+/g)].reverse()) {
+    ends.set(run.index, nextRun.get(run[0]));
+    nextRun.set(run[0], run.index + run[0].length);
+  }
+  let skipUntil = 0;
+  for (const match of line.matchAll(tokens)) {
+    if (match.index < skipUntil) continue;
+    const token = match[0].toLowerCase();
+    if (context) {
+      if (token === context && (token === '-->' || /^\s*>/.test(line.slice(match.index + token.length)))) context = '';
+    } else if (token[0] === '`') {
+      skipUntil = ends.get(match.index) ?? 0;
+    } else if (token === '<!--') context = '-->';
+    else if (match[1] && token[1] !== '/') context = '</' + match[1].toLowerCase();
+  }
+  return context;
 }
 
 // The declaration must start outside any earlier Markdown example. A valid
 // closing line uses the same character at least as many times, with no info.
 function insideExample(prefix) {
   let outer = '';
+  let html = '';
   let paragraph = false;
   const indents = [0];
   for (const raw of prefix.split(/\r\n?|\n/)) {
@@ -69,8 +95,16 @@ function insideExample(prefix) {
       paragraph = false;
       continue;
     }
+    if (html) {
+      html = htmlContext(raw, html);
+      paragraph = false;
+      continue;
+    }
     const indent = raw.match(/^ */)[0].length;
-    if (paragraph && indent < indents.at(-1) && paragraphText(raw)) continue;
+    if (paragraph && indent < indents.at(-1) && paragraphText(raw)) {
+      html = htmlContext(raw);
+      continue;
+    }
     paragraph = false;
     while (indent < indents.at(-1)) {
       indents.pop();
@@ -89,10 +123,13 @@ function insideExample(prefix) {
     }
     const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (open && (open[1][0] === '~' || !open[2].includes('`'))) outer = open[1];
-    else paragraph = indents.length > 1 && !/^ {4}/.test(line) && paragraphText(line);
+    else {
+      html = htmlContext(line);
+      paragraph = indents.length > 1 && !/^ {4}/.test(line) && paragraphText(line);
+    }
   }
   // The canonical declaration is in column zero, outside every list item.
-  return Boolean(outer) && indents.length === 1;
+  return Boolean(html) || (Boolean(outer) && indents.length === 1);
 }
 
 function parseBody(body) {
