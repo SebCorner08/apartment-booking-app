@@ -25,12 +25,14 @@ One implementation owner is responsible for the complete candidate. Assign disti
 
 Keep the working JSON outside the repository. Copy it into one fenced agent-run block in the PR as shown in the [template](.github/PULL_REQUEST_TEMPLATE.md). The record travels with the PR so updating a SHA does not itself produce a new commit.
 
-- Use the numeric issue, actual branch, full baseline SHA and one registered owner role.
+- Use the numeric technical issue, actual branch, full baseline SHA and one registered owner role.
 - List every contributor in actors with a unique lowercase id, registered role, roleBlob and scope of exact repository paths or directories ending in /. Keep scope as narrow as possible. Exclude the independent reviewer from contributors.
 - Before implementation choose required or not_required with a written risk rationale for the latter. Never pre-certify a future commit.
 - For roleBlob use the baseline file SHA returned by GitHub or run `git rev-parse BASELINE:agents/ROLE-FILE.md` with the actual SHA and path. This identifies the instructions assigned, even when the PR changes the role file.
-- Include the matching issue reference in the PR prose (for example, Refs #96). At submission add head and the actual QA outcome per the development process. Refresh the record and affected reviews after changes. Keep failed or incomplete evidence in the PR history.
+- For technical work include the matching issue reference in the PR prose (for example, Refs #96). At submission add head and the actual QA outcome per the development process. Refresh the record and affected reviews after changes. Keep failed or incomplete evidence in the PR history.
 
 The record is a declaration. It cannot prove who read a file, who wrote each line or whether two identities are independent. Compare the original startup confirmations, specialist handoffs, Git history and test results. Never use a human-only declaration for AI-assisted work.
 
 Release authority and review order live in DEVELOPMENT_PROCESS.md. No direct writes to main. Only the Repository Owner can explicitly authorize a specific merge.
+
+For owner-requested governance notes alone use `"issue":"owner-request"` and summarize the request in the PR. This narrow exception covers only the three root instruction files, the three role definitions, the issue guard, Copilot instructions and PR template. It does not cover executable checks or workflows. Never manufacture an issue for a status update.
