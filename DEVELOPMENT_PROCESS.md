@@ -42,14 +42,14 @@ Require independent QA for destructive data changes, payment semantics, material
 
 The reviewer must be independent of all contributors. A QA specialist implementing a change cannot certify it. Use a separate qualified reviewer. The reviewer records the exact SHA, checks, isolation, outcomes and remaining gaps. Only that reviewer can issue QA_CONFORM. A Lead may relay an attributed verdict verbatim. Passing CI, a partial test report and silence are insufficient.
 
-In the PR's agent-run JSON use qa.status required while checks or findings remain open, not_required with reason for a justified exemption, or conform with reviewer, head and evidence for independent certification. A new head invalidates the record. Recheck the diff and repeat affected tests and reviews before renewing it. Keep rejections and the reasons for any exception visible.
+In the PR's agent-run JSON use qa.status required while checks or findings remain open, not_required with reason for a justified exemption, or conform with verdict set to `QA_CONFORM`, reviewer, head and attributed evidence for independent certification. A new head invalidates the record. Recheck the diff and repeat affected tests and reviews before renewing it. Keep rejections and the reasons for any exception visible.
 
 The automated check validates declared evidence. Reviewers must inspect the original records and check the actual scope. It cannot grant approval, validate a person's identity or prevent an agent from starting early. Rule changes require independent inspection of the validator, workflow, tests and instructions together.
 
 ## State rules
 
 ### ISSUE_CREATED
-Use an existing technical issue when possible. Apply .github/AI_ISSUE_GUARD.md before creating an issue. Record the problem, scope, acceptance criteria and relevant risk. For owner-requested governance notes alone, reference the request directly without creating a dummy issue.
+Use an existing technical issue when possible. Apply .github/AI_ISSUE_GUARD.md before creating an issue. Record the problem, scope, acceptance criteria and relevant risk. For owner-requested governance notes alone, reference the request directly using the restricted owner-request declaration in AGENTS.md. Do not create a dummy issue.
 
 ### ISSUE_ACCEPTED
 Lead confirms the issue is valid, scoped, non-duplicate and testable.
