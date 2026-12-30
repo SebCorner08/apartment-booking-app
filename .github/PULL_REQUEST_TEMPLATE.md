@@ -27,7 +27,7 @@ Record startup confirmations and specialist handoffs here. Replace the entire qa
 
 ## Session evidence
 
-For AI work paste the current revision’s JSON Lines inside one unindented fenced block labeled agent-sessions. Include the coordinator signature when configured. Follow [Recording sessions](../DEVELOPMENT_PROCESS.md#recording-sessions). Identify the source of the runtime IDs and any gaps in authentication. Omit session evidence for entirely human work.
+Insert one unindented fenced block labeled agent-sessions immediately below the agent-run block, above the Change and scope heading. Paste the compact JSON Lines there. Put the coordinator signature directly after the closing fence when configured. Follow [Recording sessions](../DEVELOPMENT_PROCESS.md#recording-sessions). Identify the source of the runtime IDs and any gaps in authentication. Omit session markers and signatures for entirely human work.
 
 ## Verification
 

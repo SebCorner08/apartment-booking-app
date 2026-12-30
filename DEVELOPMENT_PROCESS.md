@@ -81,7 +81,7 @@ node "$recorder" finish "$log" critic NO_BLOCKING_FINDINGS "$HEAD_SHA"
 
 Replace the example IDs and paths with the actual assignments and runtime identifiers. START_SHA is the revision at startup. HEAD_SHA is the full candidate commit. Skip QA only for a documented exemption. Include a separate critic whenever any declared scope is a directory or a file other than Markdown. Use compact JSON Lines exactly as recorded. Runtime paths start at `/root` and use lowercase letters, digits and underscores for child names. If a reviewer withholds a verdict, leave the review pending and preserve the findings. Never include prompts, credentials, personal information or private conversation content.
 
-Place the log in one fenced agent-sessions block after the opening declaration. Use LF line endings. A generated UUID identifies an assignment within the log. It does not authenticate a runtime. Compare the entries with the original orchestration events. A single operator can otherwise claim multiple identities.
+Place the log in one unindented fenced agent-sessions block immediately after the agent-run block. Only blank lines may separate the blocks. Place the signature line, if present, immediately after the session block. Put issue references and prose below this evidence. Remove duplicate markers, including examples in quotes or lists. Human-only declarations must omit both sessions and signatures. Use LF line endings. A generated UUID identifies an assignment within the log. It does not authenticate a runtime. Compare the entries with the original orchestration events. A single operator can otherwise claim multiple identities.
 
 ### Coordinator signatures
 
@@ -93,7 +93,7 @@ const data=fs.readFileSync(process.argv[1],"utf8").trimEnd()
 console.log("Session-Signature: "+c.sign(null,Buffer.from(data),fs.readFileSync(process.argv[2])).toString("base64"))' "$log" "$PRIVATE_KEY_PATH"
 ```
 
-Paste the output on its own line outside the fence. With a pinned key, missing or invalid signatures fail validation. Without a trusted key the check can verify consistency only. A signature attests to the coordinator's record. It cannot prove that instructions were understood or that distinct runtime identifiers belong to different people. Check the workflow itself when reviewing changes to the verifier. A passing run never replaces the final technical review.
+Paste the output on its own line directly below the closing fence. With a pinned key, missing or invalid signatures fail validation. Without a trusted key the check can verify consistency only. A signature attests to the coordinator's record. It cannot prove that instructions were understood or that distinct runtime identifiers belong to different people. Check the workflow itself when reviewing changes to the verifier. A passing run never replaces the final technical review.
 
 ## State rules
 

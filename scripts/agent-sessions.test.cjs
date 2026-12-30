@@ -12,7 +12,7 @@ const run = { issue: 96, head, actors: [{ id: 'dev', scope: ['scripts/'] }],
   qa: { status: 'conform', reviewer: 'audit' } };
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
 const pr = (rows, data = run) => ({ head: { sha: head }, body:
-  ['```agent-run', JSON.stringify(data), '```', 'Refs #96', '```agent-sessions', jsonl(rows), '```'].join('\n') });
+  ['```agent-run', JSON.stringify(data), '```', '', '```agent-sessions', jsonl(rows), '```', 'Refs #96'].join('\n') });
 function example() {
   const at = '2026-01-01T10:00:00.000Z';
   return [['dev', 'contributor', 'RESULT_SUBMITTED'], ['audit', 'qa', 'QA_CONFORM'],
@@ -78,8 +78,30 @@ test('configured Ed25519 keys require one matching signature over normalized LF 
   const rows = example(), event = pr(rows);
   assert.throws(() => verify(event, key), /signature/);
   const signature = crypto.sign(null, Buffer.from(jsonl(rows)), privateKey).toString('base64');
-  event.body = (event.body + '\nSession-Signature: ' + signature).replaceAll('\n', '\r\n');
+  event.body = event.body.replace('Refs #96', 'Session-Signature: ' + signature + '\nRefs #96').replaceAll('\n', '\r\n');
   assert.equal(verify(event, key), jsonl(rows));
   assert.throws(() => verify({ ...event, body: event.body.replace('/root/dev', '/root/other') }, key), /signature/);
   assert.throws(() => verify({ ...event, body: event.body + '\nSession-Signature: ' + signature }, key), /signature/);
+});
+
+test('keep sessions visible and unambiguous directly after the declaration', () => {
+  const event = pr(example());
+  const human = '```agent-run\n{"mode":"human"}\n```\n';
+  const marker = '```agent-sessions';
+  const sign = 'Session-Signature: ' + Buffer.alloc(64).toString('base64');
+  for (const extra of [marker, '~~~agent-sessions', '> ```agent-sessions', '1. ~~~~ agent-sessions', '> ' + sign]) {
+    assert.throws(() => verify({ ...event, body: event.body + '\n' + extra }));
+    assert.throws(() => verify({ body: human + extra }));
+  }
+  for (const prefix of ['<!--\n', 'prose\n', '  ', '> ', '~~~\n']) {
+    assert.throws(() => verify({ ...event, body: event.body.replace(marker, prefix + marker) }));
+  }
+  const exampleFence = '\n```agent-sessions-example\nexample\n```';
+  assert.equal(verify({ ...event, body: event.body + exampleFence }), verify(event));
+  assert.equal(verify({ body: human + exampleFence }), null);
+  const signed = event.body.replace('Refs #96', sign + '\nRefs #96');
+  assert.equal(verify({ ...event, body: signed }), verify(event));
+  assert.throws(() => verify({ ...event, body: signed + '\n' + sign }));
+  assert.throws(() => verify({ ...event, body: signed.replace(sign, '\n' + sign) }));
+  assert.throws(() => verify({ ...event, body: signed.replace(sign, 'Session-Signature: short') }));
 });

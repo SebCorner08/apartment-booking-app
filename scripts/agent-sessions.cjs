@@ -77,21 +77,32 @@ function record([command, file, id, ...args]) {
 
 function verify({ body, head }, key) {
   const data = parseBody(body);
-  if (data.mode === 'human') return null;
   const lines = body.replaceAll('\r\n', '\n').split('\n');
-  const index = lines.indexOf('```agent-sessions');
+  // Count alternative markers conservatively even inside quotes, lists or comments.
+  const markers = lines.filter(line => /(?:`{3}|~{3})[ \t]*agent-sessions(?=\s|$)/i.test(line));
+  const signatures = lines.filter(line => /Session-Signature[ \t]*:/i.test(line));
+  if (data.mode === 'human') {
+    check(!markers.length && !signatures.length, 'Human declarations cannot carry agent sessions');
+    return null;
+  }
+  // parseBody established the first fence. Allow no prose that could hide the next one.
+  let index = lines.findIndex(line => /^```[ \t]*$/.test(line)) + 1;
+  while (index < lines.length && /^[ \t]*$/.test(lines[index])) index++;
   const end = lines.indexOf('```', index + 1);
-  check(index > 0 && end > index + 1 &&
-    lines.filter(line => /^`{3,}\s*agent-sessions\b/i.test(line.trim())).length === 1,
-    'Include one agent-sessions JSONL block');
+  check(markers.length === 1 && lines[index] === '```agent-sessions' && end > index + 1,
+    'Place one agent-sessions JSONL block directly after agent-run');
   const log = lines.slice(index + 1, end).join('\n');
-  if (key) {
-    const pub = crypto.createPublicKey(key);
-    const signatures = lines.filter(line => line.startsWith('Session-Signature:'));
-    const signature = signatures[0]?.slice('Session-Signature: '.length);
-    check(pub.asymmetricKeyType === 'ed25519' && signatures.length === 1 &&
-      /^Session-Signature: [a-zA-Z0-9+/]{86}==$/.test(signatures[0]) &&
-      crypto.verify(null, Buffer.from(log), pub, Buffer.from(signature, 'base64')), 'Invalid coordinator signature');
+  if (key || signatures.length) {
+    check(signatures.length === 1 && lines[end + 1] === signatures[0] &&
+      /^Session-Signature: [a-zA-Z0-9+/]{86}==$/.test(signatures[0]), 'Invalid or misplaced signature');
+    const signature = signatures[0].slice('Session-Signature: '.length);
+    const bytes = Buffer.from(signature, 'base64');
+    check(bytes.toString('base64') === signature, 'Invalid signature encoding');
+    if (key) {
+      const pub = crypto.createPublicKey(key);
+      check(pub.asymmetricKeyType === 'ed25519' &&
+        crypto.verify(null, Buffer.from(log), pub, bytes), 'Invalid coordinator signature');
+    }
   }
   const { starts, ends, candidate } = replay(log);
   check(starts.size === ends.size && candidate === head.sha && candidate === data.head, 'Incomplete or stale sessions');
@@ -114,7 +125,7 @@ if (require.main === module) {
     const key = process.env.AGENT_SESSION_PUBLIC_KEY;
     const log = verify(JSON.parse(fs.readFileSync(args[1], 'utf8')).pull_request, key);
     if (log !== null) {
-      if (!key) console.warn('::warning::Unsigned session evidence. Coordinator identity is unverified.');
+      if (!key) console.warn('::warning::No trusted key configured. Coordinator identity is unverified.');
       if (args[2]) fs.writeFileSync(args[2], log + '\n', { flag: 'wx', mode: 0o600 });
       console.log('Session ordering and declared separation verified. SHA256 ' +
         crypto.createHash('sha256').update(log).digest('hex'));
