@@ -1,128 +1,46 @@
-# Summary
+## Change and scope
 
-Describe the change and the GitHub issue it fixes.
+Refs #REPLACE. Describe the observable outcome, acceptance criteria, risk and any cross-domain handoffs. Keep the issue open until verification.
 
-Closes #
+## Initialization and revision
 
-## Process identity
+For AI-assisted work replace this example with the working initialization record and final head. Use one block. For entirely human work replace its contents with {"mode":"human"} and obtain human confirmation. This declaration never waives reviews.
 
-- Issue: #
-- Implementation owner: `Principal/Web` | `AGT-DATA-001` | `AGT-QA-001` | other approved owner
-- Independent QA owner:
-- Branch: `issue-...`
-- Baseline/main SHA when work started:
-- Current head SHA:
-- Current process state: `RESULT_SUBMITTED`
-
-## Scope
-
-- [ ] Changes are limited to the accepted issue scope.
-- [ ] Any cross-domain changes are identified below.
-- [ ] No unrelated cleanup/refactor is bundled into this PR.
-
-Cross-domain notes:
-
-## Acceptance criteria
-
-Copy the issue acceptance criteria and mark each one:
-
-- [ ] Criterion 1
-- [ ] Criterion 2
-
-## Verification evidence
-
-### Implementation-owner checks
-
-Commands/checks run:
-
-```text
-
+```agent-run
+{
+  "issue": 0,
+  "branch": "replace-with-branch",
+  "baseline": "full-merge-base-sha",
+  "owner": "AGT-LEAD-001",
+  "actors": [
+    {"id":"lead","role":"AGT-LEAD-001","roleBlob":"baseline-role-file-sha","scope":["public/index.html"]}
+  ],
+  "head": "full-head-sha",
+  "qa": {"status":"required"}
+}
 ```
 
-Result:
+Record startup confirmations and specialist handoffs here. Replace qa with one of these objects only when supported by evidence.
 
-```text
+- Independent verdict — `{"status":"conform","reviewer":"reviewer-id","head":"full-head-sha","evidence":"specific checks, isolation, verdict and limitations"}`
+- Low risk — `{"status":"not_required","reason":"explain why the risk criteria do not apply"}`
 
-```
+## Verification
 
-- [ ] No relevant test is failing.
-- [ ] No no-op/fake assertion is being presented as evidence.
-- [ ] Tests do not modify production/customer data.
+- Implementation owner, RESULT_SUBMITTED revision and changed files
+- Commands, results, CI links and isolation from customer data
+- Independent reviewer’s exact verdict or risk rationale
+- Failed, skipped or outstanding checks
+- Impact on credentials, bookings, data, payments, authentication and infrastructure
+- Migration and rollback instructions when relevant
 
-### Independent QA
+## Handoff
 
-QA actor:
+- [ ] Scope and evidence match the current head. All relevant checks passed.
+- [ ] Required independent QA completed or the low-risk decision is documented.
+- [ ] Copilot review and disposition complete or owner waiver recorded.
+- [ ] Applicable final technical review completed or explicit exception recorded.
+- [ ] Lead readiness and owner acceptance recorded.
+- [ ] Separate owner authorization for this exact merge received.
 
-```text
-
-```
-
-QA result / evidence:
-
-```text
-
-```
-
-- [ ] `QA_CONFORM` is independent of the implementation owner.
-
-### Manual verification
-
-Describe any manual check performed:
-
-```text
-
-```
-
-## Risk gates
-
-- [ ] No production secrets are added or exposed.
-- [ ] No unexpected customer/private data is included.
-- [ ] Payment behavior is unchanged, or `AGT-DATA-001` review is included.
-- [ ] Database behavior is unchanged, or migration/rollback notes are included.
-- [ ] Authentication/authorization is unchanged, or security review is included.
-- [ ] Deployment/infrastructure is unchanged, or deployment review is included.
-
-## Migration / rollback
-
-Required for stateful or destructive DB/infrastructure changes. Otherwise write `N/A`.
-
-Migration:
-
-```text
-N/A
-```
-
-Rollback:
-
-```text
-N/A
-```
-
-## Known risks / limitations
-
-```text
-None known.
-```
-
-## Required handoff
-
-- [ ] Implementation owner submitted `RESULT_SUBMITTED` for the exact head.
-- [ ] Independent `QA_CONFORM` obtained.
-- [ ] Copilot reviewed the exact QA-conform candidate for code PRs.
-- [ ] Valid Copilot findings were addressed/dispositioned.
-- [ ] Raelvi approved the exact final head for code PRs.
-- [ ] `LEAD_APPROVED` obtained.
-- [ ] `OWNER_APPROVED` obtained when required by `DEVELOPMENT_PROCESS.md`.
-- [ ] All blocking review threads resolved.
-- [ ] Required CI checks green for the current head SHA.
-- [ ] Separate Repository Owner `MERGE_AUTHORIZED` instruction received before merge.
-
-## Deployment decision
-
-After merge, Lead/Owner records one:
-
-- [ ] `REQUIRED`
-- [ ] `NOT_REQUIRED`
-- [ ] `BLOCKED`
-
-If deployment is required, do not close the issue until the deployed commit is verified.
+Record deployment decision, rollback readiness and verification before closure. Follow DEVELOPMENT_PROCESS.md. A green check never authorizes merge or deployment.
