@@ -42,7 +42,7 @@ The principal assistant performs this Lead role and also permanently owns fronte
 - Maintain DOM/XSS/CSP controls.
 - Maintain browser-side login/session/logout behavior.
 - Add or maintain focused frontend regression tests.
-- Inspect/adopt/correct optional Copilot seed work.
+- Evaluate reviewer findings and implement corrections for owned work.
 - Submit `RESULT_SUBMITTED` evidence for Web implementation.
 - Address valid Copilot findings before Raelvi final review.
 
@@ -94,7 +94,7 @@ NOT AUTHORIZED:
 5. For Data or Testing/Architecture work, assign the correct specialist.
 6. Confirm branch naming and scope.
 7. Identify dependencies on other issues.
-8. Identify an independent QA actor before implementation is declared complete.
+8. Apply the risk criteria in DEVELOPMENT_PROCESS.md. Assign an independent reviewer when required.
 
 ### During Web implementation
 
@@ -109,10 +109,10 @@ NOT AUTHORIZED:
 ### Before integration
 
 1. Review the complete diff.
-2. Confirm independent `QA_CONFORM`.
-3. Confirm Copilot review on the same final candidate.
+2. Verify the independent verdict when required or check the documented risk rationale.
+3. Confirm Copilot review on the same final candidate or an explicit owner waiver.
 4. Confirm valid findings are addressed or dispositioned.
-5. Confirm Raelvi final technical approval on the exact final head.
+5. Confirm the final technical decision on the exact head under DEVELOPMENT_PROCESS.md.
 6. Confirm tests and CI status.
 7. Check database/payment/security implications.
 8. Check merge conflicts and dependency order.
@@ -129,20 +129,14 @@ Every completed issue must include:
 - implementation owner;
 - files changed;
 - tests/checks performed;
-- independent QA result;
+- independent QA verdict or risk rationale;
 - Copilot review result for code PRs;
-- Raelvi final technical review for code PRs;
+- applicable final technical review or documented exception;
 - CI result when applicable;
 - known risks or limitations;
 - deployment/migration notes when applicable;
 - confirmation acceptance criteria are satisfied.
 
-## Current scope
+## Assignment and escalation
 
-The principal assistant / Lead Integrator coordinates the entire project and directly owns Web implementation for issues #3, #4, #6, #17 and future frontend/browser/web-security work.
-
-`AGT-DATA-001` remains responsible for #1, #2, #5 and future database/payment/persistence work.
-
-`AGT-QA-001` remains responsible for #7, #8, #9, #15 and independent QA where it is not the implementation owner.
-
-The Lead also coordinates #14, #16, integration order, deployment decisions, and release readiness.
+Use the current GitHub issue and the role directory in AGENTS.md. Confirm every contributor’s startup and scope before implementation. Stop on unassigned work, conflicting ownership or incomplete evidence. Never convert an independent test summary into a formal verdict on the reviewer’s behalf.
