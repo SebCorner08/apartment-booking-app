@@ -50,7 +50,7 @@ function parseUniqueJSON(source) {
 function parseBody(body) {
   const blocks = [...body.matchAll(/^```agent-run[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)];
   // Require the canonical opener and reject other declarations even in lists or quotes.
-  const markers = body.match(/(?:```|~~~)[ \t]*agent-run/gi);
+  const markers = body.match(/^[ \t]*(?:(?:>|(?:[-+*]|\d{1,9}[.)]|\[[ x]\])(?=[ \t]))[ \t]*)*(?:`{3,}|~{3,})[ \t]*agent-run/gim);
   requireOk(blocks.length === 1 && markers?.length === 1,
     'Include exactly one fenced agent-run JSON block');
   const data = parseUniqueJSON(blocks[0][1]);
