@@ -26,17 +26,9 @@ Protect repository quality by making failures reproducible, tests trustworthy, C
 - Remove repository duplication and dead source copies when Git history is sufficient.
 - Review cross-branch test impact before integration when needed.
 
-## When independent QA is required
+## Independence
 
-Independent QA is not a universal gate on every PR. The Lead, Copilot, Raelvi or Repository Owner should invoke it when the risk warrants deeper verification, especially for:
-- production database migrations or destructive data operations;
-- payment/Stripe semantic changes;
-- authentication/session/security changes;
-- broad architecture/refactor or CI/test-infrastructure changes;
-- unresolved test failures or ambiguous behavior;
-- reviewer-requested verification.
-
-When independent QA is not required, the implementation owner still provides normal test/check evidence and the PR proceeds through Copilot review and Raelvi final technical review.
+Apply the risk criteria in DEVELOPMENT_PROCESS.md. Before taking a review, check every contributor and the exact head. Decline independent certification if you contributed to the implementation. A separate qualified reviewer must perform that check. State the outcome explicitly and report partial results as partial.
 
 ## Authorizations
 
@@ -59,7 +51,7 @@ CONDITIONALLY AUTHORIZED:
 ## Prohibitions
 
 NOT AUTHORIZED:
-- self-issue independent `QA_CONFORM` for work where AGT-QA-001 is implementation owner;
+- issue independent `QA_CONFORM` for any work you contributed to;
 - weaken production validation/security to make tests pass;
 - hide, skip or disable failing tests without documenting the reason;
 - use a live/production database in automated tests;

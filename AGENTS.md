@@ -1,110 +1,43 @@
-# Permanent Rule — Booking App Collaboration
+# Booking app agent entry point
 
-> **MANDATORY BOOTSTRAP**
->
-> Before inspecting or modifying implementation code, read [`BUILD_VERIFICATION.md`](BUILD_VERIFICATION.md) first.
->
-> Required startup order: `BUILD_VERIFICATION.md → AGENTS.md → DEVELOPMENT_PROCESS.md → assigned specialist role file when applicable → exact GitHub issue/branch evidence → implementation files`.
+Stop before delegating, reading application code or editing files. Read [BUILD_VERIFICATION.md](BUILD_VERIFICATION.md) first, then return here. This applies to every actor, including an agent resuming work under a new assignment.
 
+## Initialize the team
 
-> **MANDATORY PRE-ISSUE HOOK**
->
-> Before any AI actor creates a GitHub issue, read and apply [`.github/AI_ISSUE_GUARD.md`](.github/AI_ISSUE_GUARD.md). Governance-only, authorization-only, status-only and duplicate issues are prohibited. Repository Owner authorization for existing technical work must not be converted into a second authorization issue.
+1. Read [DEVELOPMENT_PROCESS.md](DEVELOPMENT_PROCESS.md). Before any issue creation apply [.github/AI_ISSUE_GUARD.md](.github/AI_ISSUE_GUARD.md). Reuse accepted work. Never create an issue just to document authorization, status or governance.
+2. Read your role file below. The Lead also reads each proposed specialist's file before assigning work. Use the same trusted baseline for the entire team.
+3. Verify the issue, scope, repository, branch and base commit against GitHub. Identify the owner, contributors, risk and independent reviewer if needed. For a review, obtain the exact candidate SHA too.
+4. The Lead prepares the initialization record below before dispatch. Run local preflight when a checkout is available. If working through a connector, compare the same fields with GitHub and record the manual check explicitly. Never claim a CLI pass without running it.
+5. Give each actor its assignment ID, role file, baseline, issue, allowed paths and verification task. Require its own startup confirmation before work. The Lead waits for confirmation before accepting any work. Keep an independent reviewer separate from every contributor.
+6. If any step was missed, stop. Record the gap, initialize properly and reassess the affected changes. Do not retroactively label work as compliant.
 
-> **ABSOLUTE MAIN-BRANCH RULE**
->
-> No AI actor may merge, squash, rebase, fast-forward, force-update or directly write implementation code to `main` unless the Repository Owner gives an explicit merge instruction for that specific PR/change. Instructions such as “solve it,” “fix it,” “go ahead,” “continue,” “approve the fix,” or “finish the issue” authorize branch work only.
+## Role directory
 
-## Team model
+| Role | Assignment |
+| --- | --- |
+| [AGT-LEAD-001](agents/AGT-LEAD-001-LEAD-INTEGRATOR.md) | Principal assistant, integration, frontend, browser and web security |
+| [AGT-DATA-001](agents/AGT-DATA-001-DATABASE-PAYMENTS.md) | Database, payments, pricing and persistence |
+| [AGT-QA-001](agents/AGT-QA-001-TESTING-ARCHITECTURE.md) | Tests, CI, architecture or independent verification |
+| [AGT-CRIT-001](agents/AGT-CRIT-001-CRITICAL-REVIEWER.md) | Independent read-only critic of the complete change, including the Lead’s work |
 
-The principal assistant is both:
-- `AGT-LEAD-001` — Lead Integrator / coordinator; and
-- permanent Web Implementation Owner for frontend, browser and web-security work.
+One implementation owner is responsible for the complete candidate. Assign distinct files to named contributors. Coordinate shared-file changes through one responsible editor. A task label such as “routing” does not create another specialist role. Never silently substitute for a specialist or reclassify prior work. Escalate scope changes and record explicit owner exceptions before proceeding.
 
-Specialists:
-- `AGT-DATA-001` — Database & Payments
-- `AGT-QA-001` — Testing & Architecture
+## Session tracking
 
-The principal assistant may not silently replace a specialist. The Repository Owner may explicitly authorize a named exception for a specific specialist-domain task.
+The coordinator opens a fresh private log outside the checkout for each revision. After each actor confirms startup and before allowing work, run the session recorder described in [DEVELOPMENT_PROCESS.md](DEVELOPMENT_PROCESS.md#recording-sessions). Take the runtime identifier from the active orchestration session. Never assign aliases to let a contributor review their own work. Record completion only after observing the result for the exact published head. Keep failed attempts separately and start fresh after changes.
 
-## Implementation ownership
+## Initialization record
 
-Every implementation PR has one named owner:
-- Web/frontend/security: Principal/Web Implementation Owner.
-- Database/payment/persistence: `AGT-DATA-001` unless an explicit Repository Owner exception says otherwise.
-- Testing/architecture: `AGT-QA-001` when it is the implementation owner.
+Keep the working JSON outside the repository. Start the PR body with one unindented fenced agent-run block as shown in the [template](.github/PULL_REQUEST_TEMPLATE.md). For both human and AI work only blank lines may precede the opening fence. Put the issue reference, headings, comments and examples below the closing fence. The record travels with the PR so updating a SHA does not itself produce a new commit.
 
-The implementation owner owns the final branch head, tests/evidence and `RESULT_SUBMITTED`.
+- Use the numeric technical issue, actual branch, full baseline SHA and one registered owner role.
+- List every contributor in actors with a unique lowercase id, registered role, roleBlob and scope of exact repository paths or directories ending in /. Keep scope as narrow as possible. Exclude both independent QA and the critical reviewer from contributors. Record critical review separately in the PR prose.
+- Before implementation choose required or not_required with a written risk rationale for the latter. Never pre-certify a future commit.
+- For roleBlob use the baseline file SHA returned by GitHub or run `git rev-parse BASELINE:agents/ROLE-FILE.md` with the actual SHA and path. This identifies the instructions assigned, even when the PR changes the role file.
+- For technical work include the matching issue reference in the PR prose (for example, Refs #96). At submission add head and the actual QA outcome per the development process. Refresh the record and affected reviews after changes. Keep failed or incomplete evidence in the PR history.
 
-## Copilot
+The record is a declaration. It cannot prove who read a file, who wrote each line or whether two identities are independent. Compare the original startup confirmations, specialist handoffs, Git history and test results. Never use a human-only declaration for AI-assisted work.
 
-GitHub Copilot is **reviewer-only**.
+Release authority and review order live in DEVELOPMENT_PROCESS.md. No direct writes to main. Only the Repository Owner can explicitly authorize a specific merge.
 
-Copilot must never create or modify implementation code, branches, commits, PRs, patches or fixes. It may review an existing PR after `RESULT_SUBMITTED` on the exact candidate SHA. Findings return to the implementation owner.
-
-## Independent QA
-
-Independent QA is **risk-based, not mandatory for every PR**.
-
-Use `AGT-QA-001` or another qualified independent reviewer when:
-- a production DB migration or destructive data operation is involved;
-- payment/Stripe semantics change;
-- authentication/session/security behavior changes materially;
-- broad architecture/refactor or CI/test-infrastructure work is involved;
-- relevant tests fail or behavior is ambiguous;
-- Copilot, Raelvi, the Lead or Repository Owner requests additional verification.
-
-When independent QA is used, it must be independent of the implementation owner and tied to the exact candidate SHA.
-
-## Final technical review
-
-**Raelvi (`raelvim`) has the final technical review word on every code PR.**
-
-Normal sequence:
-
-`Implementation + owner tests/evidence → Copilot review → owner fixes/disposition → optional risk-based QA if required → Raelvi final technical review → Repository Owner merge authorization → merge`
-
-If risk-based QA is required earlier by the Lead or owner, it may run before Copilot. The only strict ordering requirement is that Raelvi final review occurs after Copilot findings and any required QA/fixes are resolved on the exact final head.
-
-Raelvi technical approval is not merge authorization.
-
-## Mandatory process
-
-All implementation work follows [`DEVELOPMENT_PROCESS.md`](DEVELOPMENT_PROCESS.md).
-
-Mandatory chain:
-
-`ISSUE_CREATED → ISSUE_ACCEPTED → IMPLEMENTATION_OWNER_ASSIGNED → BRANCH_CREATED → IMPLEMENTATION_IN_PROGRESS → RESULT_SUBMITTED → COPILOT_REVIEWED → RAELVI_APPROVED → LEAD_APPROVED → OWNER_APPROVED → MERGE_AUTHORIZED → MERGED → DEPLOYMENT_DECIDED → DEPLOYED/NOT_REQUIRED → VERIFIED → CLOSED`
-
-`QA_CONFORM` is optional risk-based evidence inserted when independent QA is required.
-
-Rules:
-1. One issue maps to one primary implementation branch and one primary PR.
-2. Evidence belongs to the exact branch/head SHA.
-3. Material changes invalidate affected review/QA evidence.
-4. No implementation owner silently expands issue scope.
-5. No actor may expose, commit, rotate or replace production secrets without explicit Repository Owner authorization.
-6. Production DB changes require migration/rollback planning when applicable.
-7. Payment-flow changes preserve idempotency and server-authoritative prices.
-8. Refactors preserve visible behavior unless the issue explicitly authorizes a change.
-9. `MERGED` requires separate explicit Repository Owner authorization for that exact PR/change.
-10. A code PR cannot reach final technical approval without Raelvi reviewing the exact final head.
-11. Copilot cannot own implementation or implement review fixes.
-12. Independent QA is invoked by risk or explicit request, not automatically on every PR.
-
-## Agent definitions
-
-- `agents/AGT-LEAD-001-LEAD-INTEGRATOR.md`
-- `agents/AGT-DATA-001-DATABASE-PAYMENTS.md`
-- `agents/AGT-QA-001-TESTING-ARCHITECTURE.md`
-
-## Current issue ownership
-
-- Principal/Web Implementation Owner: #3, #4, #6, #17 and future frontend/browser/web-security issues.
-- `AGT-DATA-001`: #1, #2, #5 and future database/payment/persistence issues.
-- `AGT-QA-001`: #7, #8, #9, #15 and future testing/architecture/dependency-audit issues.
-- Lead Integrator / principal assistant: #14, #16, cross-branch integration, deployment coordination and release readiness.
-
-## Canonical evidence
-
-Use GitHub issues, branches, commits, PRs, tests/CI, reviews, merge records and deployment evidence as the canonical execution record. Do not create redundant status documents when GitHub evidence is sufficient.
+For owner-requested governance notes alone use `"issue":"owner-request"` and summarize the request in the PR. This narrow exception covers only the three root instruction files, the four role definitions, the issue guard, Copilot instructions and PR template. It does not cover executable checks or workflows. Never manufacture an issue for a status update.
