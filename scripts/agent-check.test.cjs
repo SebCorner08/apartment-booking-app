@@ -19,6 +19,12 @@ const block = fence + 'agent-run\n' + JSON.stringify(record) + '\n' + fence;
 
 test('exactly one record and explicit human declaration', () => {
   assert.deepEqual(parseBody('Summary #12\r\n' + block.replaceAll('\n', '\r\n')), record);
+  for (const ref of ['(#12)', '[#12](url)', 'Refs:#12', '**#12**']) {
+    assert.deepEqual(parseBody(ref + '\n' + block), record);
+  }
+  for (const ref of ['(#123)', 'issue#12', '_#12', '#12abc', 'other/project#12']) {
+    assert.throws(() => parseBody(ref + '\n' + block), /same #issue/);
+  }
   for (const bad of ['', block, 'Refs #123\n' + block, block + '\n' + block, block.slice(0, -4)]) {
     assert.throws(() => parseBody(bad));
   }
@@ -34,6 +40,10 @@ test('reject ambiguous Markdown declarations, including a second human declarati
   assert.deepEqual(parseBody(valid + '```agent-runner\nnotes\n```'), record);
   assert.deepEqual(parseBody(valid + '~~~agent-run-example\nnotes\n~~~'), record);
   assert.throws(() => parseBody(valid + '~~~agent-run extra\n{}\n~~~'), /exactly one/);
+  assert.deepEqual(parseBody(valid + '```agent-run example```'), record);
+  assert.deepEqual(parseBody('> ```agent-run example```\n' + valid), record);
+  assert.throws(() => parseBody(valid + '~~~agent-run `metadata`\n{}\n~~~'), /exactly one/);
+  assert.throws(() => parseBody(valid + '```agent-run metadata\n{}\n```'), /exactly one/);
   assert.deepEqual(parseBody(valid + 'The opener is ```agent-run followed by JSON.'), record);
   assert.deepEqual(parseBody('> Explain ~~~agent-run here.\n' + valid), record);
   assert.throws(() => parseBody(valid + ' > 1) - > ```` AgEnT-RuN\n{}\n````'), /exactly one/);
