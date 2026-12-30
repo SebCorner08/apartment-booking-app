@@ -87,6 +87,21 @@ test('list-local examples end on a closing line or a dedent to the declaration',
   assert.throws(() => parseBody(' ~~~text\n- Notes\n' + human + '\n~~~'), /exactly one/);
 });
 
+test('only lazy paragraph lines preserve list context across a dedent', () => {
+  const declaration = fence + 'agent-run\n{"mode":"human"}\n' + fence;
+  for (const [notes, indent] of [['- Notes', '  '], ['1. Notes', '   '], ['- Outer\n  - Notes', '    ']]) {
+    const prefix = notes + '\ncontinued paragraph\n\n' + indent + '~~~text\n' + indent + 'sample\n\n';
+    assert.deepEqual(parseBody(prefix + declaration), { mode: 'human' });
+    assert.deepEqual(parseBody('Refs #12\n' + prefix + block), record);
+  }
+  for (const interrupt of ['\nnew paragraph', '# Heading', '1. Separate list', '> Quote', '---']) {
+    const example = '- Notes\n' + interrupt + '\n\n  ~~~text\n' + declaration + '\n~~~';
+    assert.throws(() => parseBody(example), /exactly one/);
+  }
+  assert.throws(() => parseBody('- Notes\n~~~text\n' + declaration + '\n~~~'), /exactly one/);
+  assert.throws(() => parseBody('- # Heading\nnew paragraph\n  ~~~text\n' + declaration + '\n~~~'), /exactly one/);
+});
+
 test('reject duplicate decoded JSON keys even inside objects in arrays', () => {
   const parse = json => parseBody('Refs #12\n' + fence + 'agent-run\n' + json + '\n' + fence);
   const good = { ...record, actors: [actor, { ...actor, id: 'other' }],
