@@ -24,7 +24,7 @@ One implementation owner is responsible for the complete candidate. Assign disti
 
 ## Initialization record
 
-Keep the working JSON outside the repository. Copy it into one fenced agent-run block in the PR as shown in the [template](.github/PULL_REQUEST_TEMPLATE.md). The record travels with the PR so updating a SHA does not itself produce a new commit.
+Keep the working JSON outside the repository. Start the PR body with one unindented fenced agent-run block as shown in the [template](.github/PULL_REQUEST_TEMPLATE.md). For both human and AI work only blank lines may precede the opening fence. Put the issue reference, headings, comments and examples below the closing fence. The record travels with the PR so updating a SHA does not itself produce a new commit.
 
 - Use the numeric technical issue, actual branch, full baseline SHA and one registered owner role.
 - List every contributor in actors with a unique lowercase id, registered role, roleBlob and scope of exact repository paths or directories ending in /. Keep scope as narrow as possible. Exclude both independent QA and the critical reviewer from contributors. Record critical review separately in the PR prose.
