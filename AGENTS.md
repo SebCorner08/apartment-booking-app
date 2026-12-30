@@ -18,6 +18,7 @@ Stop before delegating, reading application code or editing files. Read [BUILD_V
 | [AGT-LEAD-001](agents/AGT-LEAD-001-LEAD-INTEGRATOR.md) | Principal assistant, integration, frontend, browser and web security |
 | [AGT-DATA-001](agents/AGT-DATA-001-DATABASE-PAYMENTS.md) | Database, payments, pricing and persistence |
 | [AGT-QA-001](agents/AGT-QA-001-TESTING-ARCHITECTURE.md) | Tests, CI, architecture or independent verification |
+| [AGT-CRIT-001](agents/AGT-CRIT-001-CRITICAL-REVIEWER.md) | Independent read-only critic of the complete change, including the Lead’s work |
 
 One implementation owner is responsible for the complete candidate. Assign distinct files to named contributors. Coordinate shared-file changes through one responsible editor. A task label such as “routing” does not create another specialist role. Never silently substitute for a specialist or reclassify prior work. Escalate scope changes and record explicit owner exceptions before proceeding.
 
@@ -26,7 +27,7 @@ One implementation owner is responsible for the complete candidate. Assign disti
 Keep the working JSON outside the repository. Copy it into one fenced agent-run block in the PR as shown in the [template](.github/PULL_REQUEST_TEMPLATE.md). The record travels with the PR so updating a SHA does not itself produce a new commit.
 
 - Use the numeric technical issue, actual branch, full baseline SHA and one registered owner role.
-- List every contributor in actors with a unique lowercase id, registered role, roleBlob and scope of exact repository paths or directories ending in /. Keep scope as narrow as possible. Exclude the independent reviewer from contributors.
+- List every contributor in actors with a unique lowercase id, registered role, roleBlob and scope of exact repository paths or directories ending in /. Keep scope as narrow as possible. Exclude both independent QA and the critical reviewer from contributors. Record critical review separately in the PR prose.
 - Before implementation choose required or not_required with a written risk rationale for the latter. Never pre-certify a future commit.
 - For roleBlob use the baseline file SHA returned by GitHub or run `git rev-parse BASELINE:agents/ROLE-FILE.md` with the actual SHA and path. This identifies the instructions assigned, even when the PR changes the role file.
 - For technical work include the matching issue reference in the PR prose (for example, Refs #96). At submission add head and the actual QA outcome per the development process. Refresh the record and affected reviews after changes. Keep failed or incomplete evidence in the PR history.
@@ -35,4 +36,4 @@ The record is a declaration. It cannot prove who read a file, who wrote each lin
 
 Release authority and review order live in DEVELOPMENT_PROCESS.md. No direct writes to main. Only the Repository Owner can explicitly authorize a specific merge.
 
-For owner-requested governance notes alone use `"issue":"owner-request"` and summarize the request in the PR. This narrow exception covers only the three root instruction files, the three role definitions, the issue guard, Copilot instructions and PR template. It does not cover executable checks or workflows. Never manufacture an issue for a status update.
+For owner-requested governance notes alone use `"issue":"owner-request"` and summarize the request in the PR. This narrow exception covers only the three root instruction files, the four role definitions, the issue guard, Copilot instructions and PR template. It does not cover executable checks or workflows. Never manufacture an issue for a status update.
