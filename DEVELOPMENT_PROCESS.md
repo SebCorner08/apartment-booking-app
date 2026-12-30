@@ -48,7 +48,7 @@ Require independent QA for destructive data changes, payment semantics, material
 
 The reviewer must be independent of all contributors. A QA specialist implementing a change cannot certify it. Use a separate qualified reviewer. The reviewer records the exact SHA, checks, isolation, outcomes and remaining gaps. Only that reviewer can issue QA_CONFORM. A Lead may relay an attributed verdict verbatim. Passing CI, a partial test report and silence are insufficient.
 
-Submit one unindented agent-run block. Use unique JSON keys throughout both the preflight plan and the PR record. Keep earlier results in the history or as ordinary prose outside the declaration. Replace the entire qa object when changing status.
+Start the PR body with one unindented agent-run block for either human or AI work. Only blank lines may come first. Put all prose and the issue reference below the block. When updating an older PR, move the existing declaration to the top and remove any duplicate. This keeps Markdown examples and HTML comments from supplying the declaration. Use unique JSON keys throughout both the preflight plan and the PR record. Keep earlier results in the history or as ordinary prose outside the declaration. Replace the entire qa object when changing status.
 
 | QA status | Allowed and required fields |
 | --- | --- |
