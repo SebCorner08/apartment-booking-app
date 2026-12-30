@@ -17,15 +17,24 @@ const actual = { branch, baseline, head, files: ['public/home.md'], roles: { [ow
 const fence = '```';
 const block = fence + 'agent-run\n' + JSON.stringify(record) + '\n' + fence;
 
+const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
+const valid = block + '\nRefs #12\n';
+
 test('exactly one record and explicit human declaration', () => {
-  assert.deepEqual(parseBody('Summary #12\r\n' + block.replaceAll('\n', '\r\n')), record);
+  for (const prefix of ['', '\n', '\n \t\n']) {
+    assert.deepEqual(parseBody((prefix + valid).replaceAll('\n', '\r\n')), record);
+    assert.deepEqual(parseBody(prefix + human), { mode: 'human' });
+  }
+  for (const indent of [' ', '  ', '\t', '\n ']) {
+    assert.throws(() => parseBody(indent + human), /first nonblank line/);
+  }
   for (const ref of ['(#12)', '[#12](url)', 'Refs:#12', '**#12**']) {
-    assert.deepEqual(parseBody(ref + '\n' + block), record);
+    assert.deepEqual(parseBody(block + '\n' + ref), record);
   }
   for (const ref of ['(#123)', 'issue#12', '_#12', '#12abc', 'other/project#12']) {
-    assert.throws(() => parseBody(ref + '\n' + block), /same #issue/);
+    assert.throws(() => parseBody(block + '\n' + ref), /same #issue/);
   }
-  for (const bad of ['', block, 'Refs #123\n' + block, block + '\n' + block, block.slice(0, -4)]) {
+  for (const bad of ['', block, block + '\nRefs #123', block + '\n' + block, block.slice(0, -4)]) {
     assert.throws(() => parseBody(bad));
   }
   assert.equal(validate({ mode: 'human' }, actual), 'human');
@@ -33,19 +42,16 @@ test('exactly one record and explicit human declaration', () => {
 });
 
 test('reject ambiguous Markdown declarations, including a second human declaration', () => {
-  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
-  const valid = 'Refs #12\n' + block + '\n';
-  assert.deepEqual(parseBody(human), { mode: 'human' });
   assert.deepEqual(parseBody(valid + '~~~text\nnotes\n~~~'), record);
   assert.deepEqual(parseBody(valid + '```agent-runner\nnotes\n```'), record);
   assert.deepEqual(parseBody(valid + '~~~agent-run-example\nnotes\n~~~'), record);
   assert.throws(() => parseBody(valid + '~~~agent-run extra\n{}\n~~~'), /exactly one/);
   assert.deepEqual(parseBody(valid + '```agent-run example```'), record);
-  assert.deepEqual(parseBody('> ```agent-run example```\n' + valid), record);
+  assert.deepEqual(parseBody(valid + '> ```agent-run example```\n'), record);
   assert.throws(() => parseBody(valid + '~~~agent-run `metadata`\n{}\n~~~'), /exactly one/);
   assert.throws(() => parseBody(valid + '```agent-run metadata\n{}\n```'), /exactly one/);
   assert.deepEqual(parseBody(valid + 'The opener is ```agent-run followed by JSON.'), record);
-  assert.deepEqual(parseBody('> Explain ~~~agent-run here.\n' + valid), record);
+  assert.deepEqual(parseBody(valid + '> Explain ~~~agent-run here.\n'), record);
   assert.throws(() => parseBody(valid + ' > 1) - > ```` AgEnT-RuN\n{}\n````'), /exactly one/);
   for (const prefix of ['  ```', '~~~', '````', '``` ', '> ```', '- ```', '1. ~~~ ', '> >  ~~~~  ']) {
     const second = prefix + 'agent-run\n{"mode":"human"}\n' + prefix;
@@ -54,79 +60,38 @@ test('reject ambiguous Markdown declarations, including a second human declarati
   }
 });
 
-test('example fences cannot supply the actual declaration', () => {
-  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
-  for (const outer of ['````', '~~~', '~~~~~']) {
-    for (const inner of [human, block]) {
-      const wrapped = 'Refs #12\n  ' + outer + 'markdown\n' + inner + '\n' + outer;
-      assert.throws(() => parseBody(wrapped), /exactly one/);
+test('prose and literal examples belong after the declaration', () => {
+  for (const example of [
+    'Summary', '## Changes', 'Refs #12', '> quoted notes', '<!-- closed -->',
+    '\\` <!-- \\`\n-->', '\\<!--', '    <!--\n\n', 'Examples: `<!--` and ``<pre>``',
+    '~~~html\n<pre>\n<!--\n~~~', '````md\nsample\n````',
+    '- Notes\n2. item\n\n  ~~~text\n  example\n\n', '1. Notes\n   ~~~text\n   sample'
+  ]) {
+    assert.deepEqual(parseBody(human + '\n' + example), { mode: 'human' });
+    assert.deepEqual(parseBody(valid + example), record);
+    for (const declaration of [human, valid]) {
+      assert.throws(() => parseBody(example + '\n' + declaration), /first nonblank line/);
     }
-    const example = outer + 'text\nhello\n' + outer + outer[0] + '\n';
-    assert.deepEqual(parseBody(example + human), { mode: 'human' });
-    assert.deepEqual(parseBody(example + 'Refs #12\n' + block), record);
-  }
-  for (const fakeClose of ['```', '~~~~', '```` more', '    ````']) {
-    assert.throws(() => parseBody('````md\n' + fakeClose + '\n' + human + '\n````'), /exactly one/);
   }
 });
 
-test('HTML comments and raw HTML examples cannot supply the actual declaration', () => {
-  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
-  for (const [open, close] of [['<!-- example', '-->'], ['notes <!--', '-->'],
+test('hidden declarations cannot supply the actual record', () => {
+  for (const [open, close] of [
+    ['<!-- example', '-->'], ['notes <!--', '-->'], ['\\` <!-- \\`', '-->'],
     ['<PRE class="example">', '</pre>'], ['<script type="application/json">', '</SCRIPT>'],
-    ['<sTyLe>', '</style>'], ['<textarea\nrows="3">', '</textarea>']]) {
-    for (const inner of [human, block]) {
-      assert.throws(() => parseBody('Refs #12\n' + open + '\n\n' + inner + '\n' + close), /exactly one/);
-    }
-    assert.deepEqual(parseBody(open + '\n~~~\n' + close + '\n' + human), { mode: 'human' });
-    assert.deepEqual(parseBody(open + ' sample ' + close + '\nRefs #12\n' + block), record);
-  }
-  for (const example of ['Examples: `<!--` and ``<pre>``', '~~~html\n<pre>\n<!--\n~~~', '<prefix>']) {
-    assert.deepEqual(parseBody(example + '\n' + human), { mode: 'human' });
-  }
-  assert.throws(() => parseBody('` <!-- ``\n' + human), /exactly one/);
-  assert.throws(() => parseBody('<!-- closed --> <pre>\n' + human), /exactly one/);
-  assert.throws(() => parseBody('- Notes\ncontinued <!--\n' + human), /exactly one/);
-});
-
-test('list-local examples end on a closing line or a dedent to the declaration', () => {
-  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
-  for (const marker of ['- ', '1. ', '2) ', '10. ']) {
-    const indent = ' '.repeat(marker.length);
-    for (const outer of ['~~~', '````']) {
-      const prefix = marker + 'Notes\n' + indent + outer + 'text\n' + indent + 'sample\n\n';
-      assert.deepEqual(parseBody(prefix + human), { mode: 'human' });
-      assert.deepEqual(parseBody(prefix + indent + outer + '\n' + human), { mode: 'human' });
-      assert.deepEqual(parseBody(marker + outer + 'text\n' + indent + outer + '\n' + human), { mode: 'human' });
-      assert.deepEqual(parseBody('Refs #12\n' + prefix + block), record);
-      assert.throws(() => parseBody(prefix + outer + 'md\n' + human + '\n' + outer), /exactly one/);
+    ['<sTyLe>', '</style>'], ['<textarea\nrows="3">', '</textarea>'],
+    ['  ````markdown', '````'], ['~~~text', '~~~'], ['- Notes\n  ~~~~~', '~~~~~']
+  ]) {
+    for (const declaration of [human, valid]) {
+      const wrapped = open + '\n\n' + declaration + '\n' + close;
+      assert.throws(() => parseBody(wrapped), /first nonblank line/);
+      assert.throws(() => parseBody(valid + wrapped), /exactly one/);
     }
   }
-  assert.throws(() => parseBody('1. Notes\n  ~~~text\n' + human + '\n~~~'), /exactly one/);
-  assert.throws(() => parseBody(' ~~~text\n- Notes\n' + human + '\n~~~'), /exactly one/);
-});
-
-test('only lazy paragraph lines preserve list context across a dedent', () => {
-  const declaration = fence + 'agent-run\n{"mode":"human"}\n' + fence;
-  for (const [notes, indent] of [['- Notes', '  '], ['1. Notes', '   '], ['- Outer\n  - Notes', '    ']]) {
-    const prefix = notes + '\ncontinued paragraph\n\n' + indent + '~~~text\n' + indent + 'sample\n\n';
-    assert.deepEqual(parseBody(prefix + declaration), { mode: 'human' });
-    assert.deepEqual(parseBody('Refs #12\n' + prefix + block), record);
-  }
-  for (const marker of ['2.', '7)', '20.']) {
-    const prefix = '- Notes\n' + marker + ' item\n\n  ~~~text\n  example\n\n';
-    assert.deepEqual(parseBody(prefix + declaration), { mode: 'human' });
-  }
-  for (const interrupt of ['\nnew paragraph', '# Heading', '1. Separate list', '1) List', '\n2. New list', '> Quote', '---']) {
-    const example = '- Notes\n' + interrupt + '\n\n  ~~~text\n' + declaration + '\n~~~';
-    assert.throws(() => parseBody(example), /exactly one/);
-  }
-  assert.throws(() => parseBody('- Notes\n~~~text\n' + declaration + '\n~~~'), /exactly one/);
-  assert.throws(() => parseBody('- # Heading\nnew paragraph\n  ~~~text\n' + declaration + '\n~~~'), /exactly one/);
 });
 
 test('reject duplicate decoded JSON keys even inside objects in arrays', () => {
-  const parse = json => parseBody('Refs #12\n' + fence + 'agent-run\n' + json + '\n' + fence);
+  const parse = json => parseBody(fence + 'agent-run\n' + json + '\n' + fence + '\nRefs #12');
   const good = { ...record, actors: [actor, { ...actor, id: 'other' }],
     qa: { ...qa, evidence: 'quoted "key": {} and \\ backslash' } };
   assert.deepEqual(parse(JSON.stringify(good)), good);
@@ -307,15 +272,16 @@ test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
   assert.throws(() => cli('--preflight', '.git/plan'));
   git('commit', '-qm', 'rename');
   let sha = git('rev-parse', 'HEAD');
-  function check(edits) {
+  function check(edits, prefix = '') {
     const data = { ...plan, head: sha, qa: { ...qa, head: sha }, ...edits };
     write('.git/event', JSON.stringify({ pull_request: {
       base: { sha: base, ref: 'main' }, head: { sha, ref: branch },
-      body: 'Refs #12\n' + fence + 'agent-run\n' + JSON.stringify(data) + '\n' + fence
+      body: prefix + fence + 'agent-run\n' + JSON.stringify(data) + '\n' + fence + '\nRefs #12'
     } }));
     cli('--pr', '.git/event');
   }
   check({});
+  assert.throws(() => check({}, 'Summary\n'), /first nonblank line/);
   assert.throws(() => check({ actors: [{ ...contributor, scope: ['new.txt'] }] }));
   assert.throws(() => check({ qa }));
   write('agents/AGT-LEAD-001-LEAD-INTEGRATOR.md', '---\nagent_id: WRONG\nstatus: ACTIVE\n---\n');
