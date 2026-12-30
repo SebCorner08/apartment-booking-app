@@ -1,11 +1,3 @@
-## Change and scope
-
-Refs #REPLACE. For owner-requested governance notes alone, describe the request and use "owner-request" as the issue value instead of a numeric issue. Describe the observable outcome, acceptance criteria, risk and any cross-domain handoffs. Keep the issue open until verification.
-
-## Initialization and revision
-
-For AI-assisted work replace this example with the working initialization record and final head. Use one unindented agent-run block with unique JSON keys. Remove any older declaration, even if it is quoted or indented. For entirely human work replace its contents with {"mode":"human"} and obtain human confirmation. This declaration never waives reviews.
-
 ```agent-run
 {
   "issue": 0,
@@ -19,6 +11,14 @@ For AI-assisted work replace this example with the working initialization record
   "qa": {"status":"required"}
 }
 ```
+
+## Change and scope
+
+Refs #REPLACE. For owner-requested governance notes alone, describe the request and use "owner-request" as the issue value instead of a numeric issue. Describe the observable outcome, acceptance criteria, risk and any cross-domain handoffs. Keep the issue open until verification.
+
+## Initialization and revision
+
+Keep the opening fence on the first nonblank line above all prose, headings and comments. For AI-assisted work replace the example above with the working initialization record and final head. Use one unindented agent-run block with unique JSON keys. Remove any older declaration, even if it is quoted or indented. For entirely human work replace its contents with {"mode":"human"} and obtain human confirmation. This declaration never waives reviews.
 
 Record startup confirmations and specialist handoffs here. Replace the entire qa object when the status changes. Keep only the fields shown for that status. Use independent QA for executable server modules, public HTML and scripts, netlify.toml and render.yaml. Directory plans under public/ or server/ require QA. Use the following alternatives only when supported by evidence.
 
