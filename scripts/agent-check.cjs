@@ -6,10 +6,14 @@ const definitions = {
   'AGT-DATA-001': 'agents/AGT-DATA-001-DATABASE-PAYMENTS.md',
   'AGT-QA-001': 'agents/AGT-QA-001-TESTING-ARCHITECTURE.md'
 };
+const governance = new Set([
+  'AGENTS.md', 'BUILD_VERIFICATION.md', 'DEVELOPMENT_PROCESS.md', ...Object.values(definitions),
+  '.github/AI_ISSUE_GUARD.md', '.github/copilot-instructions.md', '.github/PULL_REQUEST_TEMPLATE.md'
+]);
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd();
 const requireOk = (condition, message) => { if (!condition) throw Error(message); };
 const text = s => typeof s === 'string' && s.trim().length > 0;
-const id = s => text(s) && /^[a-z0-9][a-z0-9._-]*$/.test(s);
+const id = s => text(s) && !/^agt[-_.]/i.test(s) && /^[a-z0-9][a-z0-9._-]*$/.test(s);
 const includes = (scope, file) => scope.endsWith('/') ? file.startsWith(scope) : file === scope;
 const risk = /^(?:\.github\/workflows\/|scripts\/agent-check|server\/.*(?:payment|stripe|database|migrat|auth|session)|server\/index\.js|public\/(?:admin|login)\.html)/i;
 
@@ -30,7 +34,9 @@ function validate(data, actual, preflight = false) {
     requireOk(!preflight && Object.keys(data).length === 1, 'Human declaration must stand alone on a PR');
     return 'human';
   }
-  requireOk(Number.isSafeInteger(data.issue) && data.issue > 0, 'Expected a positive issue number');
+  const docsOnly = data.issue === 'owner-request';
+  requireOk(docsOnly || (Number.isSafeInteger(data.issue) && data.issue > 0),
+    'Expected a positive issue number or a governance-only owner-request');
   requireOk(data.branch === actual.branch && data.branch && data.branch !== 'main', 'Wrong issue branch');
   requireOk(data.baseline === actual.baseline, 'Baseline must equal the Git merge base');
   requireOk(preflight ? !('head' in data) : data.head === actual.head, 'Missing, unexpected or stale head');
@@ -42,7 +48,7 @@ function validate(data, actual, preflight = false) {
   for (const actor of actors) {
     requireOk(id(actor.id) && !ids.has(actor.id), 'Provide unique lowercase actor IDs');
     ids.add(actor.id);
-    requireOk(Object.hasOwn(actual.roles, actor.role), 'Unknown or inactive role definition');
+    requireOk(typeof actor.role === 'string' && Object.hasOwn(actual.roles, actor.role), 'Unknown or inactive role definition');
     requireOk(typeof actor.roleBlob === 'string' && /^[a-f0-9]{40}$/.test(actor.roleBlob) &&
       actor.roleBlob === actual.roles[actor.role], 'Missing or stale baseline roleBlob');
     requireOk(Array.isArray(actor.scope) && actor.scope.length, 'Each contributor needs a scope');
@@ -53,8 +59,15 @@ function validate(data, actual, preflight = false) {
       scopes.push(path);
     }
   }
+  if (docsOnly) {
+    requireOk([...scopes, ...actual.files].every(path => governance.has(path)),
+      'owner-request only covers exact governance document paths');
+  }
   requireOk(actual.files.every(f => scopes.some(s => includes(s, f))), 'Changed file outside declared scope');
-  if (qa?.status === 'not_required') {
+  requireOk(qa && typeof qa === 'object' && (qa.status === 'conform'
+    ? qa.verdict === 'QA_CONFORM' : !Object.hasOwn(qa, 'verdict')),
+    'Only conform records may carry a verdict and must include QA_CONFORM');
+  if (qa.status === 'not_required') {
     requireOk(text(qa.reason) && !(preflight ? scopes : actual.files).some(p => risk.test(p)),
       'State the QA rationale. Sensitive changes require independent review');
   } else if (preflight) {
