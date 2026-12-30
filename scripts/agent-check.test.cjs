@@ -83,6 +83,16 @@ test('owner-request records are limited to specific governance documents', () =>
   assert.throws(() => validate(docs, actual));
 });
 
+test('critical reviewer definition is a governance document, never an implementation role', () => {
+  const file = 'agents/AGT-CRIT-001-CRITICAL-REVIEWER.md';
+  const reviewer = { id: 'critic', role: 'AGT-CRIT-001', roleBlob: 'd'.repeat(40), scope: [file] };
+  const change = { ...actual, roles: { ...actual.roles, [reviewer.role]: reviewer.roleBlob }, files: [file] };
+  const docs = { ...record, issue: 'owner-request', actors: [{ ...actor, scope: [file] }] };
+  validate(docs, change);
+  assert.throws(() => validate({ ...docs, owner: reviewer.role, actors: [reviewer] }, change), /role definition/);
+  assert.throws(() => validate({ ...record, actors: [actor, reviewer] }, change), /role definition/);
+});
+
 test('preflight considers sensitive descendants while PRs check actual paths', () => {
   const optional = { status: 'not_required', reason: 'documentation only' };
   const prepare = (path, qa = optional) => validate({
