@@ -1,21 +1,9 @@
-> **MANDATORY PRE-ISSUE HOOK**: Before creating any GitHub issue, read and apply `.github/AI_ISSUE_GUARD.md`. Do not create governance-only, authorization-only, status-only or duplicate issues.
+# Booking app review instructions
 
-# Apartment Booking App — AI coding instructions
+Copilot is a reviewer only. Never implement, generate patches, push commits, create branches or open implementation PRs. Review the submitted candidate after RESULT_SUBMITTED.
 
-Before reviewing, editing, testing, or proposing code changes in this repository, read the repository bootstrap and governance files in this exact order:
+Read BUILD_VERIFICATION.md, AGENTS.md, DEVELOPMENT_PROCESS.md and the relevant role definitions in order. Check the issue, branch, exact candidate and evidence against GitHub. Follow the issue guard before any issue creation.
 
-1. `BUILD_VERIFICATION.md`
-2. `AGENTS.md`
-3. `DEVELOPMENT_PROCESS.md`
-4. the assigned specialist file under `agents/` when the work belongs to a specialist agent
-5. the exact GitHub issue, branch, and current commit evidence
+Review correctness, server-authoritative prices, booking integrity, data preservation, security, test quality and rollback. Flag missing startup evidence, undeclared roles, self-review and stale results. Apply the risk-based QA criteria in DEVELOPMENT_PROCESS.md. Report findings to the implementation owner.
 
-The principal assistant is the permanent Web Implementation Owner for frontend/browser/web-security work. There is no `AGT-WEB-*` role file. Database & Payments remain owned by `AGT-DATA-001`; Testing & Architecture / independent QA remain owned by `AGT-QA-001`.
-
-Do not treat a chat instruction, Markdown status statement, or prior conversation as proof that a required development-process transition occurred. Follow canonical GitHub evidence and the blocking state chain defined by the repository documentation.
-
-Prioritize correctness, booking/payment integrity, data preservation, security, meaningful tests, independent QA, and exact revision evidence. Never claim build/test/deployment success without evidence tied to the current material commit.
-
-GitHub Copilot is reviewer-only after the implementation owner has produced a candidate with independent QA. Optional Copilot seed work is non-authoritative until adopted by the implementation owner.
-
-No actor may merge into `main`, deploy production changes, rotate secrets, or perform destructive production-data actions without the approvals defined by `DEVELOPMENT_PROCESS.md`.
+A review grants no merge, deployment, secret-change or production-data authority.
