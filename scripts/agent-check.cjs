@@ -8,6 +8,7 @@ const definitions = {
 };
 const governance = new Set([
   'AGENTS.md', 'BUILD_VERIFICATION.md', 'DEVELOPMENT_PROCESS.md', ...Object.values(definitions),
+  'agents/AGT-CRIT-001-CRITICAL-REVIEWER.md',
   '.github/AI_ISSUE_GUARD.md', '.github/copilot-instructions.md', '.github/PULL_REQUEST_TEMPLATE.md'
 ]);
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd();
@@ -58,7 +59,8 @@ function validate(data, actual, preflight = false) {
   for (const actor of actors) {
     requireOk(id(actor.id) && !ids.has(actor.id), 'Provide unique lowercase actor IDs');
     ids.add(actor.id);
-    requireOk(typeof actor.role === 'string' && Object.hasOwn(actual.roles, actor.role), 'Unknown or inactive role definition');
+    requireOk(typeof actor.role === 'string' && Object.hasOwn(definitions, actor.role) &&
+      Object.hasOwn(actual.roles, actor.role), 'Unknown or inactive implementation role definition');
     requireOk(typeof actor.roleBlob === 'string' && /^[a-f0-9]{40}$/.test(actor.roleBlob) &&
       actor.roleBlob === actual.roles[actor.role], 'Missing or stale baseline roleBlob');
     requireOk(Array.isArray(actor.scope) && actor.scope.length, 'Each contributor needs a scope');
