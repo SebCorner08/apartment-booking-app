@@ -36,6 +36,12 @@ Raelvi gives final technical approval on application code after Copilot findings
 
 Use the states below to describe the latest substantiated step. Do not create a separate ticket or comment for each state. If evidence is missing, stop at the transition it controls. A draft can remain open while checks run.
 
+## Critical code review
+
+After RESULT_SUBMITTED, the Lead assigns a fresh [AGT-CRIT-001](agents/AGT-CRIT-001-CRITICAL-REVIEWER.md) reviewer to each AI-authored code PR. Include the Lead's own work. Provide the task, complete diff and exact revision without prescribing an outcome. This is a manual assignment. The GitHub workflow does not launch a reviewer.
+
+Record the reviewer's exact verdict, head, evidence, limitations and the owner's disposition of each finding on the PR. The Lead must surface disagreements to the Repository Owner and cannot silently overrule the reviewer. Pause readiness for CHANGES_REQUESTED or INCOMPLETE. After corrections request review of the new head. This review grants no QA certification, human approval or merge rights.
+
 ## Independent QA and evidence
 
 Require independent QA for destructive data changes, payment semantics, materially changed authentication or security, broad architecture or CI changes, ambiguous results and requests from the Lead, Copilot, Raelvi or owner. For other work, record a risk rationale. QA may run before Copilot or after findings are addressed. Resolve all required reviews before final technical approval.
@@ -85,7 +91,7 @@ Copilot reviews the exact submitted candidate as reviewer-only. Findings return 
 Raelvi reviews the exact final head after Copilot findings and any required QA/fixes are resolved. Any material change afterward requires a new final review. An explicit exception is recorded as exempt, never as approval.
 
 ### LEAD_APPROVED
-Lead confirms scope, owner evidence, relevant tests, Copilot disposition, any required QA and final review or recorded exemption all refer to the same final head.
+Lead confirms scope, owner evidence, relevant tests, required critical review, Copilot disposition, any required QA and final review or recorded exemption all refer to the same final head.
 
 ### OWNER_APPROVED
 Repository Owner accepts the technical result for the exact PR/head. This is not merge permission.
