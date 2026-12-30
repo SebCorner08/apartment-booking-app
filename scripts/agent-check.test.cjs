@@ -83,6 +83,25 @@ test('owner-request records are limited to specific governance documents', () =>
   assert.throws(() => validate(docs, actual));
 });
 
+test('preflight considers sensitive descendants while PRs check actual paths', () => {
+  const optional = { status: 'not_required', reason: 'documentation only' };
+  const prepare = (path, qa = optional) => validate({
+    issue: 12, branch, baseline, owner, actors: [{ ...actor, scope: [path] }], qa
+  }, { ...actual, files: [] }, true);
+  for (const path of ['.github/', '.GitHub/workflows/', 'scripts/', 'public/', 'server/',
+    'Server/routes/nested/', '.github/workflows/test.yml', 'scripts/agent-check.cjs',
+    'PUBLIC/LOGIN.html', 'server/routes/payments.js', 'server/index.js']) {
+    assert.throws(() => prepare(path), /Sensitive changes/);
+    prepare(path, { status: 'required' });
+  }
+  for (const path of ['docs/', '.github/notes/', 'public/images/', 'public/style.css',
+    'scripts/format.js', 'server/notes.md']) prepare(path);
+  const github = { ...record, actors: [{ ...actor, scope: ['.github/'] }], qa: optional };
+  validate(github, { ...actual, files: ['.github/notes.md'] });
+  assert.throws(() => validate(github, { ...actual, files: ['.github/workflows/test.yml'] }),
+    /Sensitive changes/);
+});
+
 test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-check-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -110,6 +129,11 @@ test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
   assert.throws(() => cli('--preflight', '.git/false-claim'));
   write('.git/old-role', JSON.stringify({ ...plan, actors: [actor] }));
   assert.throws(() => cli('--preflight', '.git/old-role'), /roleBlob/);
+  const broad = { ...plan, actors: [{ ...contributor, scope: ['.github/'] }] };
+  write('.git/broad', JSON.stringify({ ...broad, qa: { status: 'not_required', reason: 'docs' } }));
+  assert.throws(() => cli('--preflight', '.git/broad'), /Sensitive changes/);
+  write('.git/broad', JSON.stringify(broad));
+  cli('--preflight', '.git/broad');
   cli('--preflight', '.git/plan');
   git('mv', 'old.txt', 'new.txt');
   assert.throws(() => cli('--preflight', '.git/plan'));
