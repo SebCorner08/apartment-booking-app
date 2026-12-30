@@ -207,7 +207,7 @@ test('preflight considers sensitive descendants while PRs check actual paths', (
 
 test('deployment controls and sensitive modules require QA in both plans and actual changes', () => {
   const optional = { status: 'not_required', reason: 'copy only' };
-  for (const file of ['server/confirmed-booking.js', 'server/db-promises.js', 'server/pricing-settings.js',
+  for (const file of ['scripts/agent-sessions.cjs', 'server/confirmed-booking.js', 'server/db-promises.js', 'server/pricing-settings.js',
     'server/services/pricing-service.js', 'server/routes/admin-routes.js', 'server/new.cjs',
     'public/index.html', 'public/measurement.js', 'public/help.html', 'public/assets/NEW.HTM',
     'public/js/new.mjs', 'public/modules/app.cjs', 'public/new.ts', 'public/ui/widget.tsx',

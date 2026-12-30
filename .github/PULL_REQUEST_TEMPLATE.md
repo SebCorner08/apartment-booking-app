@@ -25,6 +25,10 @@ Record startup confirmations and specialist handoffs here. Replace the entire qa
 - Independent verdict — `{"status":"conform","verdict":"QA_CONFORM","reviewer":"reviewer-id","head":"full-head-sha","evidence":"specific checks, isolation, verdict and limitations"}`
 - Low risk — `{"status":"not_required","reason":"explain why the risk criteria do not apply"}`
 
+## Session evidence
+
+For AI work paste the current revision’s JSON Lines inside one unindented fenced block labeled agent-sessions. Include the coordinator signature when configured. Follow [Recording sessions](../DEVELOPMENT_PROCESS.md#recording-sessions). Identify the source of the runtime IDs and any gaps in authentication. Omit session evidence for entirely human work.
+
 ## Verification
 
 - Implementation owner, RESULT_SUBMITTED revision and changed files

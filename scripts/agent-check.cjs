@@ -17,7 +17,7 @@ const text = s => typeof s === 'string' && s.trim().length > 0;
 const id = s => text(s) && !/^agt[-_.]/i.test(s) && /^[a-z0-9][a-z0-9._-]*$/.test(s);
 const includes = (scope, file) => scope.endsWith('/') ? file.startsWith(scope) : file === scope;
 const riskPrefixes = [
-  '.github/workflows/', 'scripts/agent-check', 'server/index.js'
+  '.github/workflows/', 'scripts/agent-check', 'scripts/agent-sessions', 'server/index.js'
 ];
 function sensitive(path) {
   const name = path.toLowerCase();

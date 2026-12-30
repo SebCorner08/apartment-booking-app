@@ -19,16 +19,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Validate PR declaration using the base checker when available
+      - name: Check declarations and sessions against the base validators when available
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AGENT_SESSION_PUBLIC_KEY: ${{ vars.AGENT_SESSION_PUBLIC_KEY }}
         run: |
-          checker=scripts/agent-check.cjs
-          if git cat-file -e "$BASE_SHA:$checker" 2>/dev/null; then
-            git show "$BASE_SHA:$checker" > "$RUNNER_TEMP/base-agent-check.cjs"
-            checker="$RUNNER_TEMP/base-agent-check.cjs"
-          fi
-          node "$checker" --pr "$GITHUB_EVENT_PATH"
+          set -eu
+          validators=$(mktemp -d)
+          for script in agent-check.cjs agent-sessions.cjs; do
+            ref="$BASE_SHA"
+            if ! git cat-file -e "$ref:scripts/$script" 2>/dev/null; then
+              echo "::warning::Bootstrapping $script from the candidate"
+              ref=HEAD
+            fi
+            git show "$ref:scripts/$script" > "$validators/$script"
+          done
+          node "$validators/agent-check.cjs" --pr "$GITHUB_EVENT_PATH"
+          node "$validators/agent-sessions.cjs" --pr "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/sessions.jsonl"
+      - name: Archive validated agent sessions
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-sessions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sessions.jsonl
+          if-no-files-found: ignore
   fixtures:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -39,4 +52,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test scripts/agent-check.test.cjs
+      - run: node --test scripts/agent-check.test.cjs scripts/agent-sessions.test.cjs
+

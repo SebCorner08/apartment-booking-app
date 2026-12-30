@@ -60,6 +60,41 @@ Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for examples. A new head
 
 The automated check validates declared evidence. Reviewers must inspect the original records and check the actual scope. It cannot grant approval, validate a person's identity or prevent an agent from starting early. Rule changes require independent inspection of the validator, workflow, tests and instructions together.
 
+## Recording sessions
+
+Use Node 24. The coordinator records events as they happen. Start with a new private directory outside the checkout. Use the trusted recorder from the base revision when available. For the first installation inspect the recorder before relying on it. If startup evidence is missing, report the gap and repeat the affected work. Never reconstruct timestamps from a later handoff.
+
+```sh
+log="$(mktemp -d)/events.jsonl"
+recorder=scripts/agent-sessions.cjs
+# After startup confirmation and before edits, repeat for each contributor.
+node "$recorder" start "$log" lead contributor /root "$START_SHA"
+# After publication and the contributor's submission, repeat for each contributor.
+node "$recorder" finish "$log" lead RESULT_SUBMITTED "$HEAD_SHA"
+# Launch separate reviewers only after all contributor results are recorded.
+node "$recorder" start "$log" audit qa /root/audit "$HEAD_SHA"
+node "$recorder" start "$log" critic critic /root/critic "$HEAD_SHA"
+# Record only verdicts actually returned by the corresponding reviewers.
+node "$recorder" finish "$log" audit QA_CONFORM "$HEAD_SHA"
+node "$recorder" finish "$log" critic NO_BLOCKING_FINDINGS "$HEAD_SHA"
+```
+
+Replace the example IDs and paths with the actual assignments and runtime identifiers. START_SHA is the revision at startup. HEAD_SHA is the full candidate commit. Skip QA only for a documented exemption. Include a separate critic whenever any declared scope is a directory or a file other than Markdown. Use compact JSON Lines exactly as recorded. Runtime paths start at `/root` and use lowercase letters, digits and underscores for child names. If a reviewer withholds a verdict, leave the review pending and preserve the findings. Never include prompts, credentials, personal information or private conversation content.
+
+Place the log in one fenced agent-sessions block after the opening declaration. Use LF line endings. A generated UUID identifies an assignment within the log. It does not authenticate a runtime. Compare the entries with the original orchestration events. A single operator can otherwise claim multiple identities.
+
+### Coordinator signatures
+
+For authenticated log integrity, an administrator pins an independently obtained Ed25519 public key in the GitHub Actions repository variable `AGENT_SESSION_PUBLIC_KEY` as multiline PEM. Keep the corresponding private key outside the repository, runners and agent workspaces in a trusted coordinator service. Never install a key supplied by a PR as a trust anchor. Sign only after checking the actual runtime assignments, event order and verdicts. The signed bytes are the JSON Lines joined by LF without a final newline. The coordinator can produce the signature line with this Node command in its own protected environment.
+
+```sh
+node -e 'const fs=require("node:fs"), c=require("node:crypto")
+const data=fs.readFileSync(process.argv[1],"utf8").trimEnd()
+console.log("Session-Signature: "+c.sign(null,Buffer.from(data),fs.readFileSync(process.argv[2])).toString("base64"))' "$log" "$PRIVATE_KEY_PATH"
+```
+
+Paste the output on its own line outside the fence. With a pinned key, missing or invalid signatures fail validation. Without a trusted key the check can verify consistency only. A signature attests to the coordinator's record. It cannot prove that instructions were understood or that distinct runtime identifiers belong to different people. Check the workflow itself when reviewing changes to the verifier. A passing run never replaces the final technical review.
+
 ## State rules
 
 ### ISSUE_CREATED

@@ -22,6 +22,10 @@ Stop before delegating, reading application code or editing files. Read [BUILD_V
 
 One implementation owner is responsible for the complete candidate. Assign distinct files to named contributors. Coordinate shared-file changes through one responsible editor. A task label such as “routing” does not create another specialist role. Never silently substitute for a specialist or reclassify prior work. Escalate scope changes and record explicit owner exceptions before proceeding.
 
+## Session tracking
+
+The coordinator opens a fresh private log outside the checkout for each revision. After each actor confirms startup and before allowing work, run the session recorder described in [DEVELOPMENT_PROCESS.md](DEVELOPMENT_PROCESS.md#recording-sessions). Take the runtime identifier from the active orchestration session. Never assign aliases to let a contributor review their own work. Record completion only after observing the result for the exact published head. Keep failed attempts separately and start fresh after changes.
+
 ## Initialization record
 
 Keep the working JSON outside the repository. Start the PR body with one unindented fenced agent-run block as shown in the [template](.github/PULL_REQUEST_TEMPLATE.md). For both human and AI work only blank lines may precede the opening fence. Put the issue reference, headings, comments and examples below the closing fence. The record travels with the PR so updating a SHA does not itself produce a new commit.
