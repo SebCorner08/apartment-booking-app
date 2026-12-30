@@ -24,15 +24,36 @@ function sensitive(path) {
   // Only plans use trailing slashes. Check both descendants and ancestors of protected prefixes.
   const directory = name.endsWith('/');
   if (riskPrefixes.some(prefix => name.startsWith(prefix) || (directory && prefix.startsWith(name)))) return true;
-  // A protected module could be added at any depth under server/.
-  return name.startsWith('server/') && (directory || /payment|stripe|database|migrat|auth|session/.test(name));
+  // Protect new executable modules even if their names do not describe the risk.
+  return name.startsWith('server/') && (directory || /\.[cm]?[jt]sx?$/.test(name) ||
+    /payment|stripe|database|migrat|auth|session/.test(name));
+}
+
+function parseUniqueJSON(source) {
+  // JSON.parse checks syntax but silently retains the last duplicate value.
+  // Scan complete strings so escaped quotes and braces inside values stay inert.
+  const value = JSON.parse(source);
+  const objects = [];
+  for (const [token] of source.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)) {
+    if (token === '{') objects.push(new Set());
+    else if (token === '}') objects.pop();
+    else if (token.endsWith(':')) {
+      const key = JSON.parse(token.slice(0, -1));
+      const keys = objects.at(-1);
+      requireOk(!keys.has(key), 'Duplicate JSON key');
+      keys.add(key);
+    }
+  }
+  return value;
 }
 
 function parseBody(body) {
   const blocks = [...body.matchAll(/^```agent-run[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)];
-  requireOk(blocks.length === 1 && body.match(/^```agent-run/gm)?.length === 1,
+  // Require the canonical opener and reject other declarations even in lists or quotes.
+  const markers = body.match(/(?:```|~~~)[ \t]*agent-run/gi);
+  requireOk(blocks.length === 1 && markers?.length === 1,
     'Include exactly one fenced agent-run JSON block');
-  const data = JSON.parse(blocks[0][1]);
+  const data = parseUniqueJSON(blocks[0][1]);
   if (Number.isSafeInteger(data.issue)) {
     const prose = body.slice(0, blocks[0].index) + body.slice(blocks[0].index + blocks[0][0].length);
     requireOk(new RegExp('(^|\\s)#' + data.issue + '\\b').test(prose), 'Reference the same #issue outside the block');
@@ -76,16 +97,23 @@ function validate(data, actual, preflight = false) {
       'owner-request only covers exact governance document paths');
   }
   requireOk(actual.files.every(f => scopes.some(s => includes(s, f))), 'Changed file outside declared scope');
-  requireOk(qa && typeof qa === 'object' && (qa.status === 'conform'
-    ? qa.verdict === 'QA_CONFORM' : !Object.hasOwn(qa, 'verdict')),
-    'Only conform records may carry a verdict and must include QA_CONFORM');
+  const qaFields = {
+    required: ['status'],
+    not_required: ['status', 'reason'],
+    conform: ['status', 'verdict', 'reviewer', 'head', 'evidence']
+  };
+  requireOk(typeof qa?.status === 'string' && Object.hasOwn(qaFields, qa.status),
+    'Unknown QA status');
+  const expected = qaFields[qa.status];
+  requireOk(Object.keys(qa).length === expected.length && expected.every(k => Object.hasOwn(qa, k)),
+    'QA fields must match the declared status exactly');
   if (qa.status === 'not_required') {
     requireOk(text(qa.reason) && !(preflight ? scopes : actual.files).some(sensitive),
       'State the QA rationale. Sensitive changes require independent review');
   } else if (preflight) {
     requireOk(qa?.status === 'required', 'Plan QA before work. Do not claim conformance');
   } else {
-    requireOk(qa?.status === 'conform', 'Independent QA still pending');
+    requireOk(qa.status === 'conform' && qa.verdict === 'QA_CONFORM', 'Independent QA still pending');
     requireOk(id(qa.reviewer) && !ids.has(qa.reviewer), 'QA must be separate from every contributor');
     requireOk(qa.head === actual.head && text(qa.evidence) &&
       !/^(?:pending|n\/a|none|todo)$/i.test(qa.evidence.trim()), 'Missing evidence or stale QA head');
@@ -103,7 +131,7 @@ function roleBlobs(sha) {
 
 function main(mode, file) {
   requireOk(['--preflight', '--pr'].includes(mode) && file, 'Use --preflight plan.json or --pr event.json');
-  const input = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const input = parseUniqueJSON(fs.readFileSync(file, 'utf8'));
   const preflight = mode === '--preflight';
   const pr = input.pull_request;
   const branch = preflight ? git('branch', '--show-current') : pr.head.ref;
