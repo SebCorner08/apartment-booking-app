@@ -21,6 +21,7 @@ const riskPrefixes = [
 ];
 function sensitive(path) {
   const name = path.toLowerCase();
+  if (name === 'netlify.toml' || name === 'render.yaml') return true;
   // Only plans use trailing slashes. Check both descendants and ancestors of protected prefixes.
   const directory = name.endsWith('/');
   if (riskPrefixes.some(prefix => name.startsWith(prefix) || (directory && prefix.startsWith(name)))) return true;
@@ -47,12 +48,28 @@ function parseUniqueJSON(source) {
   return value;
 }
 
+// The declaration must start outside any earlier Markdown example. A valid
+// closing line uses the same character at least as many times, with no info.
+function insideExample(prefix) {
+  let outer = '';
+  for (const line of prefix.split(/\r\n?|\n/)) {
+    if (outer) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1].startsWith(outer)) outer = '';
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (open && (open[1][0] === '~' || !open[2].includes('`'))) outer = open[1];
+  }
+  return Boolean(outer);
+}
+
 function parseBody(body) {
   const blocks = [...body.matchAll(/^```agent-run[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)];
   // Require the canonical opener and reject other declarations even in lists or quotes.
   // Backtick fence info cannot contain another backtick on that line. Tilde fences allow it.
   const markers = body.match(/^[ \t]*(?:(?:>|(?:[-+*]|\d{1,9}[.)]|\[[ x]\])(?=[ \t]))[ \t]*)*(?:`{3,}(?=[^`\r\n]*$)|~{3,})[ \t]*agent-run(?=\s|$)/gim);
-  requireOk(blocks.length === 1 && markers?.length === 1,
+  requireOk(blocks.length === 1 && markers?.length === 1 && !insideExample(body.slice(0, blocks[0].index)),
     'Include exactly one fenced agent-run JSON block');
   const data = parseUniqueJSON(blocks[0][1]);
   if (Number.isSafeInteger(data.issue)) {
