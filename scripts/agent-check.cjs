@@ -25,6 +25,11 @@ function sensitive(path) {
   // Only plans use trailing slashes. Check both descendants and ancestors of protected prefixes.
   const directory = name.endsWith('/');
   if (riskPrefixes.some(prefix => name.startsWith(prefix) || (directory && prefix.startsWith(name)))) return true;
+  if (name.startsWith('public/')) {
+    if (directory) return true;
+    return /\.(?:[cm]?[jt]sx?|html?)$/.test(name) &&
+      /booking|tax|pric(?:e|ing)|payment|stripe|admin|auth|login|session|checkout|receipt|success|cancel/.test(name);
+  }
   // Protect new executable modules even if their names do not describe the risk.
   return name.startsWith('server/') && (directory || /\.[cm]?[jt]sx?$/.test(name) ||
     /payment|stripe|database|migrat|auth|session/.test(name));
@@ -52,16 +57,31 @@ function parseUniqueJSON(source) {
 // closing line uses the same character at least as many times, with no info.
 function insideExample(prefix) {
   let outer = '';
-  for (const line of prefix.split(/\r\n?|\n/)) {
+  const indents = [0];
+  for (const raw of prefix.split(/\r\n?|\n/)) {
+    if (!raw.trim()) continue;
+    const indent = raw.match(/^ */)[0].length;
+    // A nonblank dedent exits the list item, including an unclosed local fence.
+    while (indent < indents.at(-1)) {
+      indents.pop();
+      outer = '';
+    }
+    let line = raw.slice(indents.at(-1));
     if (outer) {
       const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
       if (close && close[1].startsWith(outer)) outer = '';
       continue;
     }
+    const list = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line);
+    if (list) {
+      indents.push(indents.at(-1) + list[0].length);
+      line = line.slice(list[0].length);
+    }
     const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (open && (open[1][0] === '~' || !open[2].includes('`'))) outer = open[1];
   }
-  return Boolean(outer);
+  // The canonical declaration is in column zero, outside every list item.
+  return Boolean(outer) && indents.length === 1;
 }
 
 function parseBody(body) {
