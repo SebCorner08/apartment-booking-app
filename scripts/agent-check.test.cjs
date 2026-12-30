@@ -70,6 +70,25 @@ test('example fences cannot supply the actual declaration', () => {
   }
 });
 
+test('HTML comments and raw HTML examples cannot supply the actual declaration', () => {
+  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
+  for (const [open, close] of [['<!-- example', '-->'], ['notes <!--', '-->'],
+    ['<PRE class="example">', '</pre>'], ['<script type="application/json">', '</SCRIPT>'],
+    ['<sTyLe>', '</style>'], ['<textarea\nrows="3">', '</textarea>']]) {
+    for (const inner of [human, block]) {
+      assert.throws(() => parseBody('Refs #12\n' + open + '\n\n' + inner + '\n' + close), /exactly one/);
+    }
+    assert.deepEqual(parseBody(open + '\n~~~\n' + close + '\n' + human), { mode: 'human' });
+    assert.deepEqual(parseBody(open + ' sample ' + close + '\nRefs #12\n' + block), record);
+  }
+  for (const example of ['Examples: `<!--` and ``<pre>``', '~~~html\n<pre>\n<!--\n~~~', '<prefix>']) {
+    assert.deepEqual(parseBody(example + '\n' + human), { mode: 'human' });
+  }
+  assert.throws(() => parseBody('` <!-- ``\n' + human), /exactly one/);
+  assert.throws(() => parseBody('<!-- closed --> <pre>\n' + human), /exactly one/);
+  assert.throws(() => parseBody('- Notes\ncontinued <!--\n' + human), /exactly one/);
+});
+
 test('list-local examples end on a closing line or a dedent to the declaration', () => {
   const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
   for (const marker of ['- ', '1. ', '2) ', '10. ']) {
@@ -94,7 +113,11 @@ test('only lazy paragraph lines preserve list context across a dedent', () => {
     assert.deepEqual(parseBody(prefix + declaration), { mode: 'human' });
     assert.deepEqual(parseBody('Refs #12\n' + prefix + block), record);
   }
-  for (const interrupt of ['\nnew paragraph', '# Heading', '1. Separate list', '> Quote', '---']) {
+  for (const marker of ['2.', '7)', '20.']) {
+    const prefix = '- Notes\n' + marker + ' item\n\n  ~~~text\n  example\n\n';
+    assert.deepEqual(parseBody(prefix + declaration), { mode: 'human' });
+  }
+  for (const interrupt of ['\nnew paragraph', '# Heading', '1. Separate list', '1) List', '\n2. New list', '> Quote', '---']) {
     const example = '- Notes\n' + interrupt + '\n\n  ~~~text\n' + declaration + '\n~~~';
     assert.throws(() => parseBody(example), /exactly one/);
   }
