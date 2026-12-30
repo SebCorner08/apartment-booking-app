@@ -1,0 +1,42 @@
+name: Agent evidence
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate PR declaration using the base checker when available
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          checker=scripts/agent-check.cjs
+          if git cat-file -e "$BASE_SHA:$checker" 2>/dev/null; then
+            git show "$BASE_SHA:$checker" > "$RUNNER_TEMP/base-agent-check.cjs"
+            checker="$RUNNER_TEMP/base-agent-check.cjs"
+          fi
+          node "$checker" --pr "$GITHUB_EVENT_PATH"
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test scripts/agent-check.test.cjs
