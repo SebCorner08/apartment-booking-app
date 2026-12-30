@@ -44,11 +44,19 @@ Record the reviewer's exact verdict, head, evidence, limitations and the owner's
 
 ## Independent QA and evidence
 
-Require independent QA for destructive data changes, payment semantics, materially changed authentication or security, broad architecture or CI changes, ambiguous results and requests from the Lead, Copilot, Raelvi or owner. For other work, record a risk rationale. QA may run before Copilot or after findings are addressed. Resolve all required reviews before final technical approval.
+Require independent QA for destructive data changes, payment semantics, materially changed authentication or security, broad architecture or CI changes, ambiguous results and requests from the Lead, Copilot, Raelvi or owner. Treat executable server modules as requiring independent QA at planning and PR validation time, including booking, persistence, pricing and admin code. A filename alone cannot establish that a server change is harmless. For other work, record a risk rationale. QA may run before Copilot or after findings are addressed. Resolve all required reviews before final technical approval.
 
 The reviewer must be independent of all contributors. A QA specialist implementing a change cannot certify it. Use a separate qualified reviewer. The reviewer records the exact SHA, checks, isolation, outcomes and remaining gaps. Only that reviewer can issue QA_CONFORM. A Lead may relay an attributed verdict verbatim. Passing CI, a partial test report and silence are insufficient.
 
-In the PR's agent-run JSON use qa.status required while checks or findings remain open, not_required with reason for a justified exemption, or conform with verdict set to `QA_CONFORM`, reviewer, head and attributed evidence for independent certification. A new head invalidates the record. Recheck the diff and repeat affected tests and reviews before renewing it. Keep rejections and the reasons for any exception visible.
+Submit one unindented agent-run block. Use unique JSON keys throughout both the preflight plan and the PR record. Keep earlier results in the history or as ordinary prose outside the declaration. Replace the entire qa object when changing status.
+
+| QA status | Allowed and required fields |
+| --- | --- |
+| required | status only while independent QA is pending or withheld |
+| not_required | status and reason for a justified exemption |
+| conform | status, verdict set to `QA_CONFORM`, reviewer, head and attributed evidence |
+
+Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for examples. A new head invalidates the record. Recheck the diff and repeat affected tests and reviews before renewing it. Keep rejections and the reasons for any exception visible.
 
 The automated check validates declared evidence. Reviewers must inspect the original records and check the actual scope. It cannot grant approval, validate a person's identity or prevent an agent from starting early. Rule changes require independent inspection of the validator, workflow, tests and instructions together.
 
