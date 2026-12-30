@@ -70,6 +70,23 @@ test('example fences cannot supply the actual declaration', () => {
   }
 });
 
+test('list-local examples end on a closing line or a dedent to the declaration', () => {
+  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
+  for (const marker of ['- ', '1. ', '2) ', '10. ']) {
+    const indent = ' '.repeat(marker.length);
+    for (const outer of ['~~~', '````']) {
+      const prefix = marker + 'Notes\n' + indent + outer + 'text\n' + indent + 'sample\n\n';
+      assert.deepEqual(parseBody(prefix + human), { mode: 'human' });
+      assert.deepEqual(parseBody(prefix + indent + outer + '\n' + human), { mode: 'human' });
+      assert.deepEqual(parseBody(marker + outer + 'text\n' + indent + outer + '\n' + human), { mode: 'human' });
+      assert.deepEqual(parseBody('Refs #12\n' + prefix + block), record);
+      assert.throws(() => parseBody(prefix + outer + 'md\n' + human + '\n' + outer), /exactly one/);
+    }
+  }
+  assert.throws(() => parseBody('1. Notes\n  ~~~text\n' + human + '\n~~~'), /exactly one/);
+  assert.throws(() => parseBody(' ~~~text\n- Notes\n' + human + '\n~~~'), /exactly one/);
+});
+
 test('reject duplicate decoded JSON keys even inside objects in arrays', () => {
   const parse = json => parseBody('Refs #12\n' + fence + 'agent-run\n' + json + '\n' + fence);
   const good = { ...record, actors: [actor, { ...actor, id: 'other' }],
@@ -169,23 +186,28 @@ test('preflight considers sensitive descendants while PRs check actual paths', (
     issue: 12, branch, baseline, owner, actors: [{ ...actor, scope: [path] }], qa
   }, { ...actual, files: [] }, true);
   for (const path of ['.github/', '.GitHub/workflows/', 'scripts/', 'public/', 'server/',
-    'Server/routes/nested/', '.github/workflows/test.yml', 'scripts/agent-check.cjs',
+    'Server/routes/nested/', 'public/js/', 'public/images/', 'public/features/nested/', '.github/workflows/test.yml', 'scripts/agent-check.cjs',
     'PUBLIC/LOGIN.html', 'server/routes/payments.js', 'server/index.js']) {
     assert.throws(() => prepare(path), /Sensitive changes/);
     prepare(path, { status: 'required' });
   }
-  for (const path of ['docs/', '.github/notes/', 'public/images/', 'public/style.css',
+  for (const path of ['docs/', '.github/notes/', 'public/images/booking.png', 'public/style.css', 'public/help.html', 'public/booking.jpg',
     'scripts/format.js', 'server/notes.md']) prepare(path);
+  validate({ ...record, actors: [{ ...actor, scope: ['public/images/booking.png'] }], qa: optional },
+    { ...actual, files: ['public/images/booking.png'] });
   const github = { ...record, actors: [{ ...actor, scope: ['.github/'] }], qa: optional };
   validate(github, { ...actual, files: ['.github/notes.md'] });
   assert.throws(() => validate(github, { ...actual, files: ['.github/workflows/test.yml'] }),
     /Sensitive changes/);
 });
 
-test('deployment controls and server modules require QA in both plans and actual changes', () => {
+test('deployment controls and sensitive modules require QA in both plans and actual changes', () => {
   const optional = { status: 'not_required', reason: 'copy only' };
   for (const file of ['server/confirmed-booking.js', 'server/db-promises.js', 'server/pricing-settings.js',
     'server/services/pricing-service.js', 'server/routes/admin-routes.js', 'server/new.cjs',
+    'public/booking.js', 'public/images/booking.js', 'public/tax-settings.html', 'public/js/checkout.mjs', 'public/admin/index.html',
+    'public/features/authentication.ts', 'public/Payment/Form.tsx', 'public/pricing/main.js',
+    'public/modules/price.js', 'public/js/stripe.cjs', 'public/success.html', 'public/cancel.html',
     'server/services/new.mjs', 'Server/NEW.TS', 'netlify.toml', 'render.yaml', 'NETLIFY.TOML', 'Render.Yaml']) {
     const change = { ...actual, files: [file] };
     const submission = { ...record, actors: [{ ...actor, scope: [file] }], qa: optional };
