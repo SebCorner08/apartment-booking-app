@@ -108,7 +108,7 @@ app.use(
         ],
         connectSrc: [
           "'self'",
-          ...(testOnly ? [DOMAIN.replace("https:", "wss:")] : [
+          ...(testOnly ? [process.env.RENDER_EXTERNAL_URL.replace("https:", "wss:")] : [
             "https://escapelakenorman-api-l2da.onrender.com",
             "wss://escapelakenorman-api-l2da.onrender.com",
           ]),
