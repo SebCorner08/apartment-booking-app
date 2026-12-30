@@ -13,7 +13,7 @@ const owner = 'AGT-LEAD-001';
 const actor = { id: 'lead', roleBlob: 'c'.repeat(40), role: owner, scope: ['public/'] };
 const qa = { status: 'conform', verdict: 'QA_CONFORM', reviewer: 'auditor', head, evidence: 'node test.js passed' };
 const record = { issue: 12, branch, baseline, head, owner, actors: [actor], qa };
-const actual = { branch, baseline, head, files: ['public/home.html'], roles: { [owner]: actor.roleBlob } };
+const actual = { branch, baseline, head, files: ['public/home.md'], roles: { [owner]: actor.roleBlob } };
 const fence = '```';
 const block = fence + 'agent-run\n' + JSON.stringify(record) + '\n' + fence;
 
@@ -139,7 +139,7 @@ test('record matches actual branch, files, contributor definitions and QA', () =
     { actors: [{ ...actor, roleBlob: undefined }] },
     { actors: [{ ...actor, roleBlob: baseline }] },
     { actors: [{ ...actor, scope: ['public'] }] },
-    { actors: [{ ...actor, scope: ['public/', 'public/home.html'] }] },
+    { actors: [{ ...actor, scope: ['public/', 'public/home.md'] }] },
     { actors: [{ ...actor, scope: ['../'] }] },
     { qa: { status: 'required' } }, { qa: { status: 'not_required' } },
     { qa: { ...qa, reviewer: actor.id } }, { qa: { ...qa, head: baseline } },
@@ -148,7 +148,7 @@ test('record matches actual branch, files, contributor definitions and QA', () =
   for (const evidence of ['pending', 'N/A', 'none', ' TODO ']) {
     assert.throws(() => validate({ ...record, qa: { ...qa, evidence } }, actual));
   }
-  assert.throws(() => validate(record, { ...actual, files: ['public/home.html', 'outside'] }));
+  assert.throws(() => validate(record, { ...actual, files: ['public/home.md', 'outside'] }));
   const backend = { id: 'data', roleBlob: 'd'.repeat(40), role: 'AGT-DATA-001', scope: ['server/'] };
   const split = { ...record, actors: [actor, backend] };
   const change = { ...actual, roles: { ...actual.roles, [backend.role]: backend.roleBlob }, files: [...actual.files, 'server/payment.js'] };
@@ -206,10 +206,11 @@ test('preflight considers sensitive descendants while PRs check actual paths', (
     assert.throws(() => prepare(path), /Sensitive changes/);
     prepare(path, { status: 'required' });
   }
-  for (const path of ['docs/', '.github/notes/', 'public/images/booking.png', 'public/style.css', 'public/help.html', 'public/booking.jpg',
+  for (const path of ['docs/', '.github/notes/', 'public/images/booking.png', 'public/style.css', 'public/help.md', 'public/booking.jpg',
     'scripts/format.js', 'server/notes.md']) prepare(path);
-  validate({ ...record, actors: [{ ...actor, scope: ['public/images/booking.png'] }], qa: optional },
-    { ...actual, files: ['public/images/booking.png'] });
+  for (const file of ['public/images/booking.png', 'public/style.css', 'public/help.md']) {
+    validate({ ...record, actors: [{ ...actor, scope: [file] }], qa: optional }, { ...actual, files: [file] });
+  }
   const github = { ...record, actors: [{ ...actor, scope: ['.github/'] }], qa: optional };
   validate(github, { ...actual, files: ['.github/notes.md'] });
   assert.throws(() => validate(github, { ...actual, files: ['.github/workflows/test.yml'] }),
@@ -220,6 +221,8 @@ test('deployment controls and sensitive modules require QA in both plans and act
   const optional = { status: 'not_required', reason: 'copy only' };
   for (const file of ['server/confirmed-booking.js', 'server/db-promises.js', 'server/pricing-settings.js',
     'server/services/pricing-service.js', 'server/routes/admin-routes.js', 'server/new.cjs',
+    'public/index.html', 'public/measurement.js', 'public/help.html', 'public/assets/NEW.HTM',
+    'public/js/new.mjs', 'public/modules/app.cjs', 'public/new.ts', 'public/ui/widget.tsx',
     'public/booking.js', 'public/images/booking.js', 'public/tax-settings.html', 'public/js/checkout.mjs', 'public/admin/index.html',
     'public/features/authentication.ts', 'public/Payment/Form.tsx', 'public/pricing/main.js',
     'public/modules/price.js', 'public/js/stripe.cjs', 'public/success.html', 'public/cancel.html',
