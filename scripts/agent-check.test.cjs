@@ -26,6 +26,44 @@ test('exactly one record and explicit human declaration', () => {
   assert.throws(() => validate({ ...record, mode: 'human' }, actual));
 });
 
+test('reject ambiguous Markdown declarations, including a second human declaration', () => {
+  const human = fence + 'agent-run\n{"mode":"human"}\n' + fence;
+  const valid = 'Refs #12\n' + block + '\n';
+  assert.deepEqual(parseBody(human), { mode: 'human' });
+  assert.deepEqual(parseBody(valid + '~~~text\nnotes\n~~~'), record);
+  for (const prefix of ['  ```', '~~~', '````', '``` ', '> ```', '- ```', '1. ~~~ ', '> >  ~~~~  ']) {
+    const second = prefix + 'agent-run\n{"mode":"human"}\n' + prefix;
+    assert.throws(() => parseBody(valid + second), /exactly one/);
+    assert.throws(() => parseBody(second + '\n' + human), /exactly one/);
+  }
+});
+
+test('reject duplicate decoded JSON keys even inside objects in arrays', () => {
+  const parse = json => parseBody('Refs #12\n' + fence + 'agent-run\n' + json + '\n' + fence);
+  const good = { ...record, actors: [actor, { ...actor, id: 'other' }],
+    qa: { ...qa, evidence: 'quoted "key": {} and \\ backslash' } };
+  assert.deepEqual(parse(JSON.stringify(good)), good);
+  for (const json of ['{"mode":"ai","mode":"human"}',
+    '{"qa":{"status":"required","\\u0073tatus":"not_required"}}',
+    '{"actors":[{"id":"one","id":"two"}]}',
+    '{"items":[{"x":1},{"x":{},"\\u0078":2}]}']) {
+    assert.throws(() => parse(json), /Duplicate JSON key/);
+  }
+});
+
+test('QA status must carry only the fields for its own decision', () => {
+  const plan = { ...record, qa: { status: 'required' } };
+  delete plan.head;
+  validate(plan, actual, true);
+  for (const extra of [{ head: baseline }, { evidence: 'old' }, { reviewer: 'auditor' }, { other: false }]) {
+    assert.throws(() => validate({ ...plan, qa: { ...plan.qa, ...extra } }, actual, true));
+    const exempt = { status: 'not_required', reason: 'copy only', ...extra };
+    assert.throws(() => validate({ ...plan, qa: exempt }, actual, true));
+    assert.throws(() => validate({ ...record, qa: exempt }, actual));
+  }
+  assert.throws(() => validate({ ...record, qa: { ...qa, reason: 'not required' } }, actual));
+});
+
 test('record matches actual branch, files, contributor definitions and QA', () => {
   validate(record, actual);
   const optional = { status: 'not_required', reason: 'copy only' };
@@ -112,6 +150,24 @@ test('preflight considers sensitive descendants while PRs check actual paths', (
     /Sensitive changes/);
 });
 
+test('server modules require QA in both plans and actual changes', () => {
+  const optional = { status: 'not_required', reason: 'copy only' };
+  for (const file of ['server/confirmed-booking.js', 'server/db-promises.js', 'server/pricing-settings.js',
+    'server/services/pricing-service.js', 'server/routes/admin-routes.js', 'server/new.cjs',
+    'server/services/new.mjs', 'Server/NEW.TS']) {
+    const change = { ...actual, files: [file] };
+    const submission = { ...record, actors: [{ ...actor, scope: [file] }], qa: optional };
+    const plan = { ...submission };
+    delete plan.head;
+    assert.throws(() => validate(plan, change, true), /Sensitive changes/);
+    assert.throws(() => validate(submission, change), /Sensitive changes/);
+    validate({ ...plan, qa: { status: 'required' } }, change, true);
+    validate({ ...submission, qa }, change);
+  }
+  validate({ ...record, actors: [{ ...actor, scope: ['server/'] }], qa: optional },
+    { ...actual, files: ['server/notes.md'] });
+});
+
 test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-check-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -135,6 +191,13 @@ test('CLI preflight, actual Git rename, role lookup and stale QA', (t) => {
     qa: { status: 'required' } };
   delete plan.head;
   write('.git/plan', JSON.stringify(plan));
+  write('.git/duplicate', JSON.stringify(plan).replace('"id":', '"\\u0069d":"other","id":'));
+  assert.throws(() => cli('--preflight', '.git/duplicate'), /Duplicate JSON key/);
+  write('.git/stale', JSON.stringify({ ...plan, qa: { status: 'required', evidence: 'old' } }));
+  assert.throws(() => cli('--preflight', '.git/stale'), /QA fields/);
+  write('.git/pricing', JSON.stringify({ ...plan, actors: [{ ...contributor, scope: ['server/pricing-settings.js'] }],
+    qa: { status: 'not_required', reason: 'copy only' } }));
+  assert.throws(() => cli('--preflight', '.git/pricing'), /Sensitive changes/);
   write('.git/false-claim', JSON.stringify({ ...plan, qa }));
   assert.throws(() => cli('--preflight', '.git/false-claim'));
   write('.git/old-role', JSON.stringify({ ...plan, actors: [actor] }));
