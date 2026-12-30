@@ -20,7 +20,7 @@ For AI-assisted work replace this example with the working initialization record
 }
 ```
 
-Record startup confirmations and specialist handoffs here. Replace the entire qa object when the status changes. Keep only the fields shown for that status. Use independent QA for executable server modules. Use the following alternatives only when supported by evidence.
+Record startup confirmations and specialist handoffs here. Replace the entire qa object when the status changes. Keep only the fields shown for that status. Use independent QA for executable server modules, public HTML and scripts, netlify.toml and render.yaml. Directory plans under public/ or server/ require QA. Use the following alternatives only when supported by evidence.
 
 - Independent verdict — `{"status":"conform","verdict":"QA_CONFORM","reviewer":"reviewer-id","head":"full-head-sha","evidence":"specific checks, isolation, verdict and limitations"}`
 - Low risk — `{"status":"not_required","reason":"explain why the risk criteria do not apply"}`
