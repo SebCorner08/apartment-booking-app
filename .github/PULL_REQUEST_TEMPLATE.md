@@ -1,6 +1,6 @@
 ## Change and scope
 
-Refs #REPLACE. Describe the observable outcome, acceptance criteria, risk and any cross-domain handoffs. Keep the issue open until verification.
+Refs #REPLACE. For owner-requested governance notes alone, describe the request and use "owner-request" as the issue value instead of a numeric issue. Describe the observable outcome, acceptance criteria, risk and any cross-domain handoffs. Keep the issue open until verification.
 
 ## Initialization and revision
 
@@ -22,7 +22,7 @@ For AI-assisted work replace this example with the working initialization record
 
 Record startup confirmations and specialist handoffs here. Replace qa with one of these objects only when supported by evidence.
 
-- Independent verdict — `{"status":"conform","reviewer":"reviewer-id","head":"full-head-sha","evidence":"specific checks, isolation, verdict and limitations"}`
+- Independent verdict — `{"status":"conform","verdict":"QA_CONFORM","reviewer":"reviewer-id","head":"full-head-sha","evidence":"specific checks, isolation, verdict and limitations"}`
 - Low risk — `{"status":"not_required","reason":"explain why the risk criteria do not apply"}`
 
 ## Verification
