@@ -4,7 +4,7 @@ Refs #REPLACE. For owner-requested governance notes alone, describe the request 
 
 ## Initialization and revision
 
-For AI-assisted work replace this example with the working initialization record and final head. Use one block. For entirely human work replace its contents with {"mode":"human"} and obtain human confirmation. This declaration never waives reviews.
+For AI-assisted work replace this example with the working initialization record and final head. Use one unindented agent-run block with unique JSON keys. Remove any older declaration, even if it is quoted or indented. For entirely human work replace its contents with {"mode":"human"} and obtain human confirmation. This declaration never waives reviews.
 
 ```agent-run
 {
@@ -20,7 +20,7 @@ For AI-assisted work replace this example with the working initialization record
 }
 ```
 
-Record startup confirmations and specialist handoffs here. Replace qa with one of these objects only when supported by evidence.
+Record startup confirmations and specialist handoffs here. Replace the entire qa object when the status changes. Keep only the fields shown for that status. Use independent QA for executable server modules. Use the following alternatives only when supported by evidence.
 
 - Independent verdict — `{"status":"conform","verdict":"QA_CONFORM","reviewer":"reviewer-id","head":"full-head-sha","evidence":"specific checks, isolation, verdict and limitations"}`
 - Low risk — `{"status":"not_required","reason":"explain why the risk criteria do not apply"}`
