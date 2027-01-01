@@ -64,6 +64,13 @@ if (MOCK_PAYMENTS) {
 }
 
 app.set("trust proxy", 1);
+// Cover errors, preflights and rate limits as well as successful API reads.
+// Install before CORS, body parsing, static files and route handlers.
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  res.set("CDN-Cache-Control", "no-store");
+  next();
+});
 app.use(
   helmet({
     contentSecurityPolicy: {
@@ -108,7 +115,7 @@ app.use(
         ],
         connectSrc: [
           "'self'",
-          ...(testOnly ? [DOMAIN.replace("https:", "wss:")] : [
+          ...(testOnly ? [process.env.RENDER_EXTERNAL_URL.replace("https:", "wss:")] : [
             "https://escapelakenorman-api-l2da.onrender.com",
             "wss://escapelakenorman-api-l2da.onrender.com",
           ]),

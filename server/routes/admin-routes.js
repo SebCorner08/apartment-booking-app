@@ -268,7 +268,7 @@ function registerAdminRoutes(app, {
   app.post("/api/admin/websocket-ticket", checkAdminAuth, (req, res) => {
     const ticket = issueAdminWebSocketTicket(req.headers.origin, req.user);
     if (!ticket) return res.sendStatus(401);
-    res.set("Cache-Control", "no-store");
+    res.set("Cache-Control", "private, no-store");
     res.json({
       ticket,
       expires_in_seconds: adminWsTicketTtlMs / 1000,

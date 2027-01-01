@@ -36,6 +36,13 @@ async function req(method, p, body, headers = {}) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (p.startsWith("/api/")) {
+    const policy = r.headers.get("cache-control") || "";
+    check(method + " " + p.split("?")[0] + " " + r.status + " is not stored",
+      /(?:^|,)[ ]*no-store(?:,|$)/i.test(policy) &&
+      (!p.startsWith("/api/admin/") || /(?:^|,)[ ]*private(?:,|$)/i.test(policy)) &&
+      r.headers.get("cdn-cache-control") === "no-store");
+  }
   return r;
 }
 
