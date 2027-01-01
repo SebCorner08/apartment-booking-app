@@ -34,3 +34,9 @@ python3 scripts/render_static_preview.py "$SANDBOX_HOST" > /tmp/eln-preview.yaml
 ## Separate production decision
 
 Do not promote this sandbox configuration. For a later approved release, use reviewed main, publish public/ and retain the current API. The existing www and apex admin code already targets its production socket. Verify both domains, actual origin allowlists, TLS, redirects, Netlify rule parity, checkout, persistent data and rollback before any DNS switch. Export DNS records and preserve MX/TXT. Keep Netlify ready for rollback. Require explicit owner approval for DNS. On failure restore prior records and reconcile payment events without restoring stale inventory.
+
+## Checking cache freshness
+
+The static homepage can return a CDN HIT even with browser no-store. On Render the staging script embeds RENDER_GIT_COMMIT as the preview-revision meta tag and versions the homepage stylesheet and scripts with the same commit. After each deploy load / twice without a query string. Compare the tag and all three asset URLs with the full deployed commit. Stop if they differ or any asset fails. This detects a stale page at the tested location. It does not disable edge caching globally.
+
+Check API responses on both test origins including a failed login or denied admin read. Require Cache-Control containing no-store and private on admin routes. Check CDN-Cache-Control at the application in case a proxy consumes it. Stop if a private response is cached or data is accessible after logout. A sandbox restart can reset synthetic rates on ephemeral storage. Recheck weekly and monthly quotes.

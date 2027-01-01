@@ -32,6 +32,7 @@ class Preview(unittest.TestCase):
         headers = {h["name"]: h["value"] for h in service["headers"]}
         self.assertIn(f"wss://{HOST}", headers["Content-Security-Policy"])
         self.assertEqual(headers["X-Robots-Tag"], "noindex, nofollow")
+        self.assertEqual(headers["Cache-Control"], "no-store")
         original = (PUBLIC / "admin.html").read_bytes()
         stage(HOST)
         self.assertEqual(original, (PUBLIC / "admin.html").read_bytes())
@@ -48,6 +49,18 @@ const PROD_WS_URL = """ + script + """
 require("node:assert/strict").equal(API_URL, "");
 require("node:assert/strict").equal(wsUrl, "wss://" + process.argv[1] + "/admin-updates");
 });""", HOST], check=True)
+
+    def test_revision_and_assets(self):
+        original = (PUBLIC / "index.html").read_bytes()
+        revision = "ab" * 20
+        with self.assertRaises(ValueError):
+            stage(HOST, "bad-revision")
+        stage(HOST, revision)
+        self.assertEqual(original, (PUBLIC / "index.html").read_bytes())
+        page = (OUTPUT / "index.html").read_text()
+        self.assertIn(f'<meta name="preview-revision" content="{revision}"', page)
+        for name in ("booking.js", "style.css", "measurement.js"):
+            self.assertIn(f'"{name}?v={revision}"', page)
 
     def test_invalid_targets(self):
         for host in (LIVE, "", "eln-sandbox.onrender.com.evil", HOST + "/api", "user@" + HOST):

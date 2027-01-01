@@ -1,6 +1,7 @@
 """Generate a Render Static Site preview Blueprint or stage its public files (Python 3.11+)."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -43,7 +44,7 @@ def blueprint(host):
     }]}
 
 
-def stage(host):
+def stage(host, revision=None):
     blueprint(host)
     # Render gives real files precedence over rewrites. Never copy a linked
     # directory, a conflicting API path or a previous build's stale files.
@@ -69,7 +70,20 @@ def stage(host):
         if path.suffix in {".js", ".html"} and path != PUBLIC / "admin.html":
             if LIVE in path.read_text():
                 raise ValueError(f"Production API reference in {path}")
+    page = (PUBLIC / "index.html").read_text()
+    if revision is not None:
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("Expected the full Render Git commit")
+        if page.count("</head>") != 1 or "preview-revision" in page:
+            raise ValueError("Review preview revision marker")
+        page = page.replace("</head>", f'<meta name="preview-revision" content="{revision}" />\n  </head>')
+        for asset in ("style.css", "booking.js", "measurement.js"):
+            if not (PUBLIC / asset).is_file() or page.count(f'"{asset}"') != 1:
+                raise ValueError(f"Review homepage asset reference: {asset}")
+            page = page.replace(f'"{asset}"', f'"{asset}?v={revision}"')
     shutil.copytree(PUBLIC, OUTPUT)
+    if revision is not None:
+        (OUTPUT / "index.html").write_text(page)
     (OUTPUT / "admin.html").write_text(admin)
 
 
@@ -79,7 +93,10 @@ if __name__ == "__main__":
     parser.add_argument("--build", action="store_true")
     args = parser.parse_args()
     if args.build:
-        stage(args.sandbox_host)
+        revision = os.environ.get("RENDER_GIT_COMMIT")
+        if os.environ.get("RENDER") == "true" and not revision:
+            raise ValueError("Missing Render Git commit")
+        stage(args.sandbox_host, revision)
     else:
         # JSON is a YAML subset. No external dependencies or credentials.
         print(json.dumps(blueprint(args.sandbox_host), indent=2))
